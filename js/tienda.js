@@ -1,0 +1,560 @@
+/* =========================================================
+   SR SELECT SHOP · tienda base (fase 1, sin servidor todavía)
+   Vistas por #: inicio, catalogo, producto-ID, checkout, pedido, politicas, equipo
+   ========================================================= */
+(function () {
+  "use strict";
+  const C = window.SR_CONFIG;
+  const P = window.SR_PRODUCTOS || [];
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const vista = $("#vista");
+
+  const ESTADOS = {
+    disponible: { chip: "Entrega inmediata", talla: "Disponible" },
+    encargo: { chip: "Por encargo", talla: "Por encargo" },
+    pronto: { chip: "Llega pronto", talla: "Llega pronto" },
+  };
+
+  /* ---------- Utilidades ---------- */
+  const pesos = (n) => "$" + Math.round(n).toLocaleString("es-CO");
+  const abono = (n) => Math.round((n * C.abonoPorcentaje) / 100);
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const waLink = (msg) => `https://wa.me/${C.whatsapp}?text=${encodeURIComponent(msg)}`;
+  const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const leer = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+  const porId = (id) => P.find((p) => p.id === Number(id));
+  const estadoProducto = (p) =>
+    p.tallas.some((t) => t.e === "disponible") ? "disponible" : p.tallas.some((t) => t.e === "pronto") ? "pronto" : "encargo";
+  const categoriasDe = (g) => [...new Set(P.filter((p) => p.genero === g || p.genero === "unisex").map((p) => p.categoria))].sort();
+  const marcasTodas = () => [...new Set([...C.marcas, ...P.map((p) => p.marca)])];
+
+  function aviso(txt) {
+    const a = $("#aviso");
+    a.textContent = txt;
+    a.classList.add("ver");
+    clearTimeout(aviso.t);
+    aviso.t = setTimeout(() => a.classList.remove("ver"), 2600);
+  }
+
+  function foto(p, ancho) {
+    if (p.fotos && p.fotos[0]) return `<img src="${esc(p.fotos[0])}" alt="${esc(p.nombre)}" loading="lazy" width="${ancho}">`;
+    return `<div class="ph"><div class="ph__m"><div class="ph__marca">${esc(p.marca)}</div><div class="ph__cat">${esc(p.categoria)}</div></div></div>`;
+  }
+
+  function tarjeta(p) {
+    const e = estadoProducto(p);
+    return `<a class="prod" href="#producto-${p.id}">
+      <div class="prod__foto">${foto(p, 400)}<span class="chip chip--${e}">${ESTADOS[e].chip}</span></div>
+      <div class="prod__info">
+        <span class="prod__marca">${esc(p.marca)}</span>
+        <h3 class="prod__nom">${esc(p.nombre)}</h3>
+        <span class="prod__precio">${pesos(p.precio)}</span>
+        ${e !== "disponible" ? `<span class="prod__abono">Sepáralo con ${pesos(abono(p.precio))}</span>` : ""}
+      </div></a>`;
+  }
+
+  /* ---------- Filtros del catálogo ---------- */
+  const FILTRO_VACIO = { genero: "", marca: "", categoria: "", disp: "", q: "" };
+  let filtro = { ...FILTRO_VACIO };
+
+  function irCatalogo(f) {
+    filtro = { ...FILTRO_VACIO, ...f };
+    if (location.hash === "#catalogo") render();
+    else location.hash = "catalogo";
+  }
+
+  /* ---------- Carrito ---------- */
+  let carrito = leer("sr_carrito", []);
+  const totalUnidades = () => carrito.reduce((s, i) => s + i.cant, 0);
+  const subtotal = () => carrito.reduce((s, i) => s + (porId(i.id)?.precio || 0) * i.cant, 0);
+  const costoEnvio = (sub) => (C.envioGratisDesde && sub >= C.envioGratisDesde ? 0 : C.envio);
+
+  function agregar(id, talla, estado, cant) {
+    const item = carrito.find((i) => i.id === id && i.talla === talla);
+    if (item) item.cant = Math.min(C.maxUnidades, item.cant + cant);
+    else carrito.push({ id, talla, estado, cant: Math.min(C.maxUnidades, cant) });
+    actualizarCarrito();
+    const b = $("#abrirCarrito");
+    b.classList.remove("salta"); void b.offsetWidth; b.classList.add("salta");
+  }
+
+  function actualizarCarrito() {
+    carrito = carrito.filter((i) => porId(i.id) && i.cant > 0);
+    guardar("sr_carrito", carrito);
+    $("#contador").textContent = totalUnidades();
+    const items = $("#carritoItems"), pie = $("#carritoPie");
+    if (!carrito.length) {
+      items.innerHTML = `<div class="carrito-vacio"><p>Tu carrito está vacío.</p><a class="btn btn--negro" href="#catalogo" data-cerrar>Ver productos</a></div>`;
+      pie.innerHTML = "";
+      return;
+    }
+    items.innerHTML = carrito.map((i, n) => {
+      const p = porId(i.id);
+      return `<div class="c-item">
+        <div class="c-item__foto">${foto(p, 72)}</div>
+        <div><h3>${esc(p.nombre)}</h3><small>${esc(p.marca)} · Talla ${esc(i.talla)}</small><small>${ESTADOS[i.estado].talla}</small>
+          <div class="cantidad"><button data-cant="${n}" data-d="-1" aria-label="Quitar uno">−</button><output>${i.cant}</output><button data-cant="${n}" data-d="1" aria-label="Agregar uno">+</button></div></div>
+        <div class="c-item__der">${pesos(p.precio * i.cant)}<br><button data-quitar="${n}">Quitar</button></div>
+      </div>`;
+    }).join("");
+    const sub = subtotal();
+    pie.innerHTML = `
+      <div class="linea"><span>Subtotal</span><span>${pesos(sub)}</span></div>
+      <div class="linea linea--abono"><span>Sepáralo hoy con el ${C.abonoPorcentaje}%</span><span>${pesos(abono(sub))}</span></div>
+      <a class="btn btn--oro btn--ancho" href="#checkout" data-cerrar>Continuar</a>`;
+  }
+
+  $("#carrito").addEventListener("click", (ev) => {
+    const c = ev.target.closest("[data-cant]"), q = ev.target.closest("[data-quitar]");
+    if (c) {
+      const i = carrito[c.dataset.cant];
+      i.cant = Math.max(0, Math.min(C.maxUnidades, i.cant + Number(c.dataset.d)));
+      if (i.cant === C.maxUnidades && c.dataset.d === "1") aviso(`Máximo ${C.maxUnidades} unidades por producto`);
+    }
+    if (q) carrito.splice(Number(q.dataset.quitar), 1);
+    if (c || q) { actualizarCarrito(); if (location.hash === "#checkout") render(); }
+  });
+
+  /* ---------- Cajones ---------- */
+  function abrir(id) {
+    cerrarTodo();
+    const el = $(id);
+    el.classList.add("abierto");
+    el.setAttribute("aria-hidden", "false");
+    $("#velo").hidden = false;
+    document.body.style.overflow = "hidden";
+    setTimeout(() => $("[data-cerrar]", el)?.focus(), 50);
+  }
+  function cerrarTodo() {
+    $$(".cajon").forEach((c) => { c.classList.remove("abierto"); c.setAttribute("aria-hidden", "true"); });
+    $("#velo").hidden = true;
+    document.body.style.overflow = "";
+  }
+  $("#abrirCarrito").addEventListener("click", () => abrir("#carrito"));
+  $("#abrirMenu").addEventListener("click", () => abrir("#menuMovil"));
+  $("#velo").addEventListener("click", cerrarTodo);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") cerrarTodo(); });
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-cerrar]")) cerrarTodo();
+    const ir = e.target.closest("[data-ir]");
+    if (ir) { e.preventDefault(); cerrarTodo(); irCatalogo(JSON.parse(ir.dataset.ir)); }
+  });
+
+  /* ---------- Buscador ---------- */
+  $("#abrirBuscar").addEventListener("click", () => {
+    const f = $("#buscar");
+    f.hidden = !f.hidden;
+    if (!f.hidden) $("#buscarTxt").focus();
+  });
+  $("#buscar").addEventListener("submit", (e) => {
+    e.preventDefault();
+    $("#buscar").hidden = true;
+    irCatalogo({ q: $("#buscarTxt").value.trim() });
+  });
+
+  /* ---------- Menús (escritorio y celular) ---------- */
+  const ir = (f) => esc(JSON.stringify(f));
+  $("#menuMarcas").innerHTML = marcasTodas().map((m) => `<a href="#catalogo" data-ir="${ir({ marca: m })}">${esc(m)}</a>`).join("");
+  ["mujer", "hombre"].forEach((g) => {
+    $(`[data-menu-genero="${g}"]`).innerHTML =
+      `<a href="#catalogo" data-ir="${ir({ genero: g })}">Ver todo</a>` +
+      categoriasDe(g).map((c) => `<a href="#catalogo" data-ir="${ir({ genero: g, categoria: c })}">${esc(c)}</a>`).join("");
+  });
+  const grupo = (titulo, enlaces) => `<details><summary>${titulo} <span class="flecha"></span></summary>${enlaces}</details>`;
+  $("#menuMovilNav").innerHTML =
+    `<a href="#inicio" data-cerrar>Inicio</a>` +
+    grupo("Marcas", $("#menuMarcas").innerHTML) +
+    grupo("Mujer", $('[data-menu-genero="mujer"]').innerHTML) +
+    grupo("Hombre", $('[data-menu-genero="hombre"]').innerHTML) +
+    `<a href="#catalogo" data-ir="${ir({ categoria: "Tenis" })}">Calzado</a>` +
+    `<a href="#catalogo" data-ir="${ir({ categoria: "Tecnología" })}">Tecnología</a>` +
+    `<a href="#catalogo" data-ir="${ir({ disp: "disponible" })}">Entrega inmediata</a>` +
+    `<a href="#encargos" class="oro" data-cerrar>Encargos USA</a>`;
+
+  /* ---------- Datos fijos de pie y WhatsApp ---------- */
+  const MSG_GENERAL = `Hola ${C.nombre}, quiero información sobre sus productos.`;
+  const MSG_COTIZAR = `Hola ${C.nombre}, quiero cotizar un producto de Estados Unidos. Te envío la foto o el link:`;
+  $$('[data-wa="general"]').forEach((a) => { a.href = waLink(MSG_GENERAL); a.target = "_blank"; a.rel = "noopener"; });
+  $("#pieWa").textContent = C.whatsappVisible;
+  $("#pieCorreo").textContent = C.correo;
+  $("#pieIg").href = `https://instagram.com/${C.instagram}`;
+  $("#pieIg").textContent = "Instagram @" + C.instagram;
+  $("#anio").textContent = new Date().getFullYear();
+
+  /* ---------- Barra de anuncios ---------- */
+  let nAnuncio = 0;
+  const anuncio = () => { $("#anuncio").innerHTML = `<span>${esc(C.anuncios[nAnuncio % C.anuncios.length])}</span>`; nAnuncio++; };
+  anuncio();
+  setInterval(anuncio, 4500);
+
+  /* ---------- Selector de letra ---------- */
+  const letra = leer("sr_letra", "jost");
+  function ponerLetra(l) {
+    document.body.dataset.letra = l;
+    $$("#letras button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.letra === l)));
+    guardar("sr_letra", l);
+  }
+  ponerLetra(["jost", "montserrat", "outfit"].includes(letra) ? letra : "jost");
+  $("#letras").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) ponerLetra(b.dataset.letra); });
+
+  /* =========================================================
+     VISTAS
+     ========================================================= */
+  const ICONOS = {
+    check: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6l-8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>',
+    avion: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15.5 13.5 11V5a1.5 1.5 0 0 0-3 0v6L3 15.5v2l7.5-2.5v4L8 20.5V22l4-1 4 1v-1.5L13.5 19v-4l7.5 2.5v-2Z"/></svg>',
+    caja: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9Z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>',
+  };
+
+  let temporizadorHero = null;
+
+  function vInicio() {
+    const destacados = P.filter((p) => p.destacado).slice(0, 8);
+    const slides = C.hero.map((h, i) => {
+      const media = h.video ? `<div class="hero__media"><video src="${esc(h.video)}" autoplay muted loop playsinline></video></div>`
+        : h.imagen ? `<div class="hero__media"><img src="${esc(h.imagen)}" alt=""></div>` : "";
+      const accion = h.destino === "cotizar"
+        ? `<a class="btn btn--oro" href="${waLink(MSG_COTIZAR)}" target="_blank" rel="noopener">${esc(h.boton)}</a>`
+        : h.destino === "encargos"
+          ? `<a class="btn btn--oro" href="#encargos">${esc(h.boton)}</a>`
+          : `<a class="btn btn--oro" href="#catalogo" data-ir="${ir({ disp: "disponible" })}">${esc(h.boton)}</a>`;
+      return `<div class="hero__lam${i === 0 ? " activa" : ""}" data-lam="${i}">
+        ${media}<div class="hero__fondo"></div>
+        <div class="hero__in">
+          <div>
+            <p class="eti">${esc(h.eyebrow)}</p>
+            <h1>${esc(h.titulo)} <em>${esc(h.acento)}</em></h1>
+            <p class="hero__txt">${esc(h.texto)}</p>
+            <div class="hero__acc">${accion}<a class="btn btn--linea" href="#catalogo" data-ir="${ir({})}">Ver catálogo</a></div>
+          </div>
+          <div class="hero__logo"><img src="assets/logo-sr-select.png" alt="" width="360" height="300"></div>
+        </div></div>`;
+    }).join("");
+    const marcas = marcasTodas().filter((m) => C.marcas.includes(m));
+    const pista = [...marcas, ...marcas].map((m, i) =>
+      `<button data-ir="${ir({ marca: m })}"${i >= marcas.length ? ' aria-hidden="true" tabindex="-1"' : ""}>${esc(m)}</button>`).join("");
+    const testis = C.testimonios.length ? `
+      <section class="sec sec--gris"><div class="in">
+        <div class="sec__cab"><div><p class="eti">Clientes</p><h2 class="titulo">Lo que dicen</h2></div></div>
+        <div class="testis">${C.testimonios.map((t) => `<figure class="testi"><p>“${esc(t.texto)}”</p><b>${esc(t.nombre)}</b> · ${esc(t.ciudad)}</figure>`).join("")}</div>
+      </div></section>` : "";
+
+    return `
+      <section class="hero" aria-roledescription="carrusel" aria-label="Destacados">${slides}
+        <div class="hero__puntos">${C.hero.map((_, i) => `<button aria-label="Lámina ${i + 1}" aria-current="${i === 0}" data-punto="${i}"></button>`).join("")}</div>
+      </section>
+      <section class="confianza" aria-label="Por qué comprar con nosotros"><ul>
+        <li>${ICONOS.check}<span>Productos 100% originales</span></li>
+        <li>${ICONOS.avion}<span>Encargos USA en ${esc(C.diasEncargo)}</span></li>
+        <li>${ICONOS.caja}<span>Envíos a toda Colombia</span></li>
+      </ul></section>
+      <section class="marcas" aria-label="Marcas"><div class="marcas__pista">${pista}</div></section>
+
+      <section class="sec"><div class="in">
+        <div class="sec__cab"><div><p class="eti">Listo para enviar</p><h2 class="titulo">Entrega inmediata</h2>
+          <p class="sub">Productos en Colombia, listos para despachar. Los marcados “Por encargo” los traemos para ti.</p></div>
+          <a href="#catalogo" data-ir="${ir({})}">Ver todo</a></div>
+        <div class="rejilla">${destacados.map(tarjeta).join("")}</div>
+      </div></section>
+
+      <section class="sec sec--gris"><div class="in">
+        <div class="generos">
+          <a class="genero" href="#catalogo" data-ir="${ir({ genero: "mujer" })}"><div><h3>Mujer</h3><p>Bolsos, tenis, ropa y accesorios</p><span>Explorar</span></div></a>
+          <a class="genero" href="#catalogo" data-ir="${ir({ genero: "hombre" })}"><div><h3>Hombre</h3><p>Tenis, polos, relojes y más</p><span>Explorar</span></div></a>
+        </div>
+      </div></section>
+
+      <section class="sec sec--negra" id="encargos"><div class="in">
+        <div class="sec__cab"><div><p class="eti">Encargos USA</p><h2 class="titulo">Así funciona tu encargo</h2>
+          <p class="sub" style="color:var(--gris-4)">Lo compramos por ti en Estados Unidos y te lo entregamos en Colombia.</p></div></div>
+        <ol class="pasos">
+          <li><b>01</b><h3>Eliges</h3><p>Escoge un producto “Por encargo” o envíanos el link de lo que quieres.</p></li>
+          <li><b>02</b><h3>Separas</h3><p>Abonas <strong>solo el ${C.abonoPorcentaje}%</strong> por ${esc(C.mediosAbono.join(", "))}.</p></li>
+          <li><b>03</b><h3>Lo traemos</h3><p>Llega en <strong>${esc(C.diasEncargo)}</strong>. Te avisamos en cada paso.</p></li>
+          <li><b>04</b><h3>Lo recibes</h3><p>Pagas el saldo más el envío y te lo despachamos a tu ciudad.</p></li>
+        </ol>
+        <div class="cotizar">
+          <div><h3>¿No encuentras lo que buscas?</h3><p>Envíanos una foto o el link de tu producto y te lo cotizamos.</p></div>
+          <a class="btn btn--oro" href="${waLink(MSG_COTIZAR)}" target="_blank" rel="noopener">Cotizar por WhatsApp</a>
+        </div>
+      </div></section>
+      ${testis}
+      <section class="sec ig"><div class="in">
+        <p class="eti">Síguenos</p>
+        <a class="usuario" href="https://instagram.com/${esc(C.instagram)}" target="_blank" rel="noopener">@${esc(C.instagram)}</a>
+        <p class="sub" style="margin-inline:auto">Novedades, llegadas y encargos todas las semanas.</p>
+      </div></section>`;
+  }
+
+  function iniciarHero() {
+    clearInterval(temporizadorHero);
+    const lams = $$(".hero__lam"), puntos = $$("[data-punto]");
+    if (lams.length < 2) return;
+    let n = 0;
+    const ver = (i) => {
+      n = (i + lams.length) % lams.length;
+      lams.forEach((l, k) => l.classList.toggle("activa", k === n));
+      puntos.forEach((p, k) => p.setAttribute("aria-current", String(k === n)));
+    };
+    puntos.forEach((p) => p.addEventListener("click", () => { ver(Number(p.dataset.punto)); reiniciar(); }));
+    const reiniciar = () => {
+      clearInterval(temporizadorHero);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) temporizadorHero = setInterval(() => ver(n + 1), 6500);
+    };
+    reiniciar();
+  }
+
+  function vCatalogo() {
+    const opciones = (lista, valor, todos) => `<option value="">${todos}</option>` +
+      lista.map((v) => `<option${v === valor ? " selected" : ""}>${esc(v)}</option>`).join("");
+    const cats = [...new Set(P.map((p) => p.categoria))].sort();
+    const titulo = filtro.marca || filtro.categoria || (filtro.genero ? filtro.genero[0].toUpperCase() + filtro.genero.slice(1) : "") ||
+      (filtro.disp === "disponible" ? "Entrega inmediata" : "Catálogo");
+    const pill = (campo, val, txt) => `<button data-f="${campo}" data-v="${val}" aria-pressed="${filtro[campo] === val}">${txt}</button>`;
+    return `
+      <div class="cat-cab"><div class="in"><div class="miga"><a href="#inicio">Inicio</a> / Catálogo</div>
+        <h1 class="titulo">${esc(titulo)}</h1><p class="sub">Entrega inmediata o por encargo. Separa tus encargos con el ${C.abonoPorcentaje}%.</p></div></div>
+      <div class="in">
+        <div class="filtros" role="search">
+          <div class="pills">${pill("genero", "", "Todos")}${pill("genero", "mujer", "Mujer")}${pill("genero", "hombre", "Hombre")}</div>
+          <select data-f="marca" aria-label="Marca">${opciones(marcasTodas(), filtro.marca, "Todas las marcas")}</select>
+          <select data-f="categoria" aria-label="Categoría">${opciones(cats, filtro.categoria, "Todas las categorías")}</select>
+          <select data-f="disp" aria-label="Disponibilidad">
+            <option value="">Toda disponibilidad</option>
+            ${Object.entries(ESTADOS).map(([k, v]) => `<option value="${k}"${filtro.disp === k ? " selected" : ""}>${v.chip}</option>`).join("")}
+          </select>
+          <input type="search" data-f="q" value="${esc(filtro.q)}" placeholder="Buscar" aria-label="Buscar en el catálogo">
+        </div>
+        <p class="nota-ej">Catálogo de ejemplo: los productos, precios y fotos reales se cargarán desde el panel del equipo.</p>
+        <p class="conteo" id="conteo"></p>
+        <div class="rejilla" id="resultados" style="padding-bottom:90px"></div>
+      </div>`;
+  }
+
+  function pintarResultados() {
+    const q = filtro.q.toLowerCase();
+    const lista = P.filter((p) =>
+      (!filtro.genero || p.genero === filtro.genero || p.genero === "unisex") &&
+      (!filtro.marca || p.marca === filtro.marca) &&
+      (!filtro.categoria || p.categoria === filtro.categoria) &&
+      (!filtro.disp || p.tallas.some((t) => t.e === filtro.disp)) &&
+      (!q || `${p.nombre} ${p.marca} ${p.categoria}`.toLowerCase().includes(q)));
+    $("#conteo").textContent = `${lista.length} producto${lista.length === 1 ? "" : "s"}`;
+    $("#resultados").innerHTML = lista.length ? lista.map(tarjeta).join("") :
+      `<div class="vacio"><p>No encontramos productos con esos filtros.</p>
+       <p>¿Lo quieres de Estados Unidos? <a href="${waLink(MSG_COTIZAR)}" target="_blank" rel="noopener">Te lo cotizamos por WhatsApp</a>.</p></div>`;
+  }
+
+  function enlazarCatalogo() {
+    pintarResultados();
+    $$(".filtros [data-f]").forEach((el) => {
+      const ev = el.tagName === "BUTTON" ? "click" : el.tagName === "INPUT" ? "input" : "change";
+      el.addEventListener(ev, () => {
+        filtro[el.dataset.f] = el.tagName === "BUTTON" ? el.dataset.v : el.value;
+        if (el.tagName === "BUTTON") $$(`.pills button`).forEach((b) => b.setAttribute("aria-pressed", String(b === el)));
+        pintarResultados();
+      });
+    });
+  }
+
+  function vProducto(p) {
+    if (!p) return `<div class="pagina in"><h1 class="titulo">Producto no encontrado</h1><a class="volver" href="#catalogo">← Volver al catálogo</a></div>`;
+    return `<div class="in"><div class="miga" style="padding-top:24px"><a href="#inicio">Inicio</a> / <a href="#catalogo" data-ir="${ir({ marca: p.marca })}">${esc(p.marca)}</a> / ${esc(p.nombre)}</div>
+      <div class="ficha">
+        <div class="ficha__foto">${foto(p, 700)}</div>
+        <div class="ficha__info">
+          <div><span class="prod__marca">${esc(p.marca)}</span><h1>${esc(p.nombre)}</h1></div>
+          <div class="ficha__precio">${pesos(p.precio)}</div>
+          <div><div class="tallas__lab">Talla</div>
+            <div class="tallas">${p.tallas.map((t, i) =>
+              `<button class="talla talla--${t.e}" data-talla="${i}" aria-pressed="false"><b>${esc(t.t)}</b><small>${ESTADOS[t.e].talla}</small></button>`).join("")}</div></div>
+          <div id="estadoTalla"></div>
+          <div><div class="tallas__lab">Cantidad</div>
+            <div class="cantidad"><button data-q="-1" aria-label="Menos">−</button><output id="cant">1</output><button data-q="1" aria-label="Más">+</button></div></div>
+          <div class="ficha__acc">
+            <button class="btn btn--negro btn--ancho" id="agregar">Agregar al carrito</button>
+            <a class="btn btn--linea btn--ancho" target="_blank" rel="noopener"
+               href="${waLink(`Hola ${C.nombre}, tengo una pregunta sobre: ${p.marca} ${p.nombre}`)}">Preguntar por WhatsApp</a>
+          </div>
+          <p class="error" id="errTalla" hidden>Elige una talla para continuar.</p>
+        </div>
+      </div>
+      <a class="volver" href="#catalogo" style="margin:0 0 80px">← Volver al catálogo</a></div>`;
+  }
+
+  function enlazarProducto(p) {
+    if (!p) return;
+    let talla = p.tallas.length === 1 ? 0 : null, cant = 1;
+    const pintar = () => {
+      $$("[data-talla]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.talla) === talla)));
+      $("#cant").textContent = cant;
+      const t = p.tallas[talla];
+      $("#estadoTalla").innerHTML = !t ? "" : t.e === "disponible"
+        ? `<div class="inmediata">Entrega inmediata: lo despachamos desde Colombia.</div>`
+        : `<div class="separa"><p>${t.e === "pronto" ? "Llega pronto · sepáralo hoy con solo el" : "Por encargo · sepáralo hoy con solo el"} ${C.abonoPorcentaje}%</p>
+           <b>${pesos(abono(p.precio * cant))}</b>
+           <p>${t.e === "pronto" ? "Ya viene en camino a Colombia." : `Llega en ${esc(C.diasEncargo)}.`} El saldo lo pagas cuando llegue.</p></div>`;
+    };
+    $$("[data-talla]").forEach((b) => b.addEventListener("click", () => { talla = Number(b.dataset.talla); $("#errTalla").hidden = true; pintar(); }));
+    $$("[data-q]").forEach((b) => b.addEventListener("click", () => {
+      cant = Math.max(1, Math.min(C.maxUnidades, cant + Number(b.dataset.q)));
+      if (cant === C.maxUnidades && b.dataset.q === "1") aviso(`Máximo ${C.maxUnidades} unidades por producto`);
+      pintar();
+    }));
+    $("#agregar").addEventListener("click", () => {
+      if (talla === null) { $("#errTalla").hidden = false; return; }
+      agregar(p.id, p.tallas[talla].t, p.tallas[talla].e, cant);
+      abrir("#carrito");
+    });
+    pintar();
+  }
+
+  function resumenHTML(items, envio) {
+    const sub = items.reduce((s, i) => s + (porId(i.id)?.precio || 0) * i.cant, 0);
+    const ab = abono(sub);
+    return `
+      ${items.map((i) => { const p = porId(i.id); return `<div class="r-item"><span>${i.cant} × ${esc(p.nombre)} · ${esc(i.talla)}</span><span>${pesos(p.precio * i.cant)}</span></div>`; }).join("")}
+      <div class="linea linea--total"><span>Productos</span><span>${pesos(sub)}</span></div>
+      <div class="linea"><span>Envío nacional</span><span>${envio ? pesos(envio) : "Gratis"}</span></div>
+      <div class="linea linea--abono"><span>Abono hoy (${C.abonoPorcentaje}%)</span><span>${pesos(ab)}</span></div>
+      <div class="linea"><span>Saldo antes del despacho</span><span>${pesos(sub - ab + envio)}</span></div>
+      <div class="linea linea--total"><span>Total</span><span>${pesos(sub + envio)}</span></div>`;
+  }
+
+  function vCheckout() {
+    if (!carrito.length) return `<div class="pagina in"><h1 class="titulo">Tu carrito está vacío</h1><p class="sub">Agrega productos para hacer tu pedido.</p>
+      <p><a class="btn btn--negro" href="#catalogo">Ver productos</a></p></div>`;
+    const d = leer("sr_cliente", {});
+    const campo = (id, lab, tipo = "text", extra = "") =>
+      `<div class="campo"><label for="${id}">${lab}</label><input id="${id}" name="${id}" type="${tipo}" value="${esc(d[id] || "")}" required ${extra}></div>`;
+    return `<div class="in"><div class="miga" style="padding-top:24px"><a href="#inicio">Inicio</a> / Finalizar pedido</div>
+      <div class="pago">
+        <form class="form" id="formPedido" novalidate>
+          <h2 class="titulo" style="font-size:26px">Datos de entrega</h2>
+          ${campo("nombre", "Nombre completo", "text", 'autocomplete="name"')}
+          ${campo("cedula", "Cédula", "text", 'inputmode="numeric"')}
+          ${campo("correo", "Correo", "email", 'autocomplete="email"')}
+          ${campo("celular", "Celular (WhatsApp)", "tel", 'autocomplete="tel" inputmode="tel"')}
+          ${campo("ciudad", "Ciudad", "text", 'autocomplete="address-level2"')}
+          ${campo("direccion", "Dirección", "text", 'autocomplete="street-address"')}
+          <label class="check ancho"><input type="checkbox" id="terminos" required><span>Acepto los <a href="#politicas" target="_blank">términos y condiciones</a> y la política de cambios.</span></label>
+          <label class="check ancho"><input type="checkbox" id="datos" required><span>Autorizo el tratamiento de mis datos personales según la <a href="#politicas" target="_blank">política de privacidad</a> (Ley 1581 de 2012).</span></label>
+          <p class="error ancho" id="errForm" hidden></p>
+          <button class="btn btn--oro btn--ancho ancho" type="submit">Confirmar pedido</button>
+          <p class="ancho" style="font-size:14px;color:var(--gris-6);margin:0">Al confirmar te damos un número de pedido y te llevamos a WhatsApp para enviar tu abono por ${esc(C.mediosAbono.join(", "))}.</p>
+        </form>
+        <aside class="resumen"><h2>Tu pedido</h2>${resumenHTML(carrito, costoEnvio(subtotal()))}</aside>
+      </div></div>`;
+  }
+
+  function enlazarCheckout() {
+    const f = $("#formPedido");
+    if (!f) return;
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const datos = Object.fromEntries(["nombre", "cedula", "correo", "celular", "ciudad", "direccion"].map((k) => [k, f[k].value.trim()]));
+      let error = "";
+      if (Object.values(datos).some((v) => !v)) error = "Completa todos los datos de entrega.";
+      else if (!/^\S+@\S+\.\S+$/.test(datos.correo)) error = "Revisa el correo.";
+      else if (datos.celular.replace(/\D/g, "").length < 10) error = "Revisa el celular (10 dígitos).";
+      else if (!$("#terminos").checked || !$("#datos").checked) error = "Debes aceptar los términos y la autorización de datos.";
+      const err = $("#errForm");
+      err.hidden = !error;
+      err.textContent = error;
+      if (error) return;
+      guardar("sr_cliente", datos);
+      const pedido = {
+        ref: `SR-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`,
+        fecha: new Date().toISOString(), cliente: datos, items: carrito.map((i) => ({ ...i })), envio: costoEnvio(subtotal()),
+      };
+      guardar("sr_ultimo_pedido", pedido);
+      carrito = [];
+      actualizarCarrito();
+      location.hash = "pedido";
+    });
+  }
+
+  function mensajePedido(pd) {
+    const sub = pd.items.reduce((s, i) => s + porId(i.id).precio * i.cant, 0);
+    const lineas = pd.items.map((i) => { const p = porId(i.id); return `• ${i.cant} × ${p.marca} ${p.nombre} (talla ${i.talla}, ${ESTADOS[i.estado].talla}) ${pesos(p.precio * i.cant)}`; });
+    return [`Hola ${C.nombre}, hice el pedido *${pd.ref}*`, "", ...lineas, "",
+      `Productos: ${pesos(sub)}`, `Envío: ${pd.envio ? pesos(pd.envio) : "Gratis"}`,
+      `*Abono (${C.abonoPorcentaje}%): ${pesos(abono(sub))}*`, `Saldo antes del despacho: ${pesos(sub - abono(sub) + pd.envio)}`, "",
+      `Nombre: ${pd.cliente.nombre}`, `Cédula: ${pd.cliente.cedula}`, `Celular: ${pd.cliente.celular}`,
+      `Ciudad: ${pd.cliente.ciudad}`, `Dirección: ${pd.cliente.direccion}`, "", "Quedo atento(a) a los datos para enviar el abono."].join("\n");
+  }
+
+  function vPedido() {
+    const pd = leer("sr_ultimo_pedido", null);
+    if (!pd || !pd.items?.every((i) => porId(i.id))) return `<div class="pagina in"><h1 class="titulo">No hay un pedido reciente</h1><p><a class="btn btn--negro" href="#catalogo">Ver productos</a></p></div>`;
+    const sub = pd.items.reduce((s, i) => s + porId(i.id).precio * i.cant, 0);
+    return `<div class="in"><div class="ok">
+      <div class="ok__sello">✓</div>
+      <p class="eti">Pedido recibido</p>
+      <div class="ok__num">${esc(pd.ref)}</div>
+      <p class="sub" style="margin-inline:auto">Gracias, ${esc(pd.cliente.nombre.split(" ")[0])}. Para separar tu pedido envía el abono y el comprobante por WhatsApp.</p>
+      <div class="ok__caja"><span>Abono para separar (${C.abonoPorcentaje}%)</span><b>${pesos(abono(sub))}</b>
+        <span style="color:var(--gris-4);font-size:14px">Medios de pago:</span><ul>${C.mediosAbono.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>
+        <p style="color:var(--gris-4);font-size:14px;margin:12px 0 0">Te enviamos los datos de la cuenta por WhatsApp.</p></div>
+      <a class="btn btn--wa btn--ancho" href="${waLink(mensajePedido(pd))}" target="_blank" rel="noopener">Enviar pedido por WhatsApp</a>
+      <div class="resumen" style="margin-top:26px"><h2>Resumen</h2>${resumenHTML(pd.items, pd.envio)}</div>
+      <a class="volver" href="#inicio">← Seguir comprando</a>
+    </div></div>`;
+  }
+
+  function vPoliticas() {
+    return `<div class="in pagina">
+      <p class="eti">Ayuda</p><h1 class="titulo">Políticas de ${esc(C.nombre)}</h1>
+      <p class="borrador">Borrador para revisión con abogado antes del lanzamiento.</p>
+      <h2>Cómo funcionan los pedidos</h2>
+      <p>Los productos de entrega inmediata están en Colombia. Los productos por encargo se compran en Estados Unidos y llegan en ${esc(C.diasEncargo)}.
+        Para separar cualquier pedido se paga un abono del ${C.abonoPorcentaje}% del valor de los productos. El saldo y el envío se pagan por transferencia antes del despacho.</p>
+      <h2>Envíos</h2>
+      <p>Envío nacional por transportadora: ${pesos(C.envio)}${C.envioGratisDesde ? `, gratis en compras desde ${pesos(C.envioGratisDesde)}` : ""}.</p>
+      <h2>Cancelaciones y devoluciones</h2>
+      <ul>
+        <li>Si cancelas antes de que compremos tu producto, te devolvemos el 100% del abono en 3 días hábiles.</li>
+        <li>Si el producto se agota o hay un error nuestro, eliges: un producto similar, saldo a favor o la devolución del 100%.</li>
+        <li>Una vez comprado el producto en Estados Unidos no aplican cambios por gusto. Las condiciones del derecho de retracto se confirmarán con asesoría legal.</li>
+      </ul>
+      <h2>Garantía</h2><p>Todos los productos son originales. Las garantías por defectos de fábrica se gestionan según la Ley 1480 de 2011.</p>
+      <h2>Privacidad</h2><p>Usamos tus datos solo para gestionar tus pedidos y, si lo autorizas, para enviarte novedades. Puedes pedir que los actualicemos o eliminemos escribiendo a ${esc(C.correo)}.</p>
+      <h2>Peticiones, quejas y reclamos</h2><p>Escríbenos a ${esc(C.correo)} o por WhatsApp al ${esc(C.whatsappVisible)}. Respondemos en máximo 15 días hábiles.</p>
+    </div>`;
+  }
+
+  function vEquipo() {
+    return `<div class="in"><div class="equipo">
+      <img src="assets/logo-mark.png" alt="" width="80" style="margin:0 auto">
+      <h1 class="titulo" style="font-size:24px;text-align:center">Panel del equipo</h1>
+      <p class="borrador">El acceso del equipo (pedidos, inventario, finanzas) se activa en la fase 1 con el servidor de la tienda.</p>
+      <div class="campo"><label for="u">Correo</label><input id="u" type="email" disabled></div>
+      <div class="campo"><label for="c">Contraseña</label><input id="c" type="password" disabled></div>
+      <button class="btn btn--negro" disabled>Ingresar</button>
+    </div></div>`;
+  }
+
+  /* ---------- Enrutador ---------- */
+  function render() {
+    clearInterval(temporizadorHero);
+    const h = location.hash.slice(1) || "inicio";
+    let html, despues = () => {}, arriba = true;
+    if (h === "catalogo") { html = vCatalogo(); despues = enlazarCatalogo; }
+    else if (h.startsWith("producto-")) { const p = porId(h.slice(9)); html = vProducto(p); despues = () => enlazarProducto(p); }
+    else if (h === "checkout") { html = vCheckout(); despues = enlazarCheckout; }
+    else if (h === "pedido") html = vPedido();
+    else if (h === "politicas") html = vPoliticas();
+    else if (h === "equipo") html = vEquipo();
+    else { html = vInicio(); despues = iniciarHero; arriba = h !== "encargos"; }
+    vista.innerHTML = html;
+    despues();
+    document.title = h === "inicio" || h === "encargos" ? C.nombre : `${C.nombre} · ${h.split("-")[0][0].toUpperCase() + h.split("-")[0].slice(1)}`;
+    if (arriba) window.scrollTo(0, 0);
+    else requestAnimationFrame(() => $("#encargos")?.scrollIntoView());
+  }
+
+  window.addEventListener("hashchange", render);
+  actualizarCarrito();
+  render();
+})();
