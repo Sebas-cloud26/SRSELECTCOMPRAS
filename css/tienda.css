@@ -15,7 +15,7 @@
   --ok: #2F7A4E;
   --error: #B3261E;
 
-  --letra: "Jost", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --letra: "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radio: 4px;
   --ancho: 1240px;
   --lado: max(16px, env(safe-area-inset-left, 0px));
