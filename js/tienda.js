@@ -236,6 +236,45 @@
     const pista = [...marcas, ...marcas].map((m, i) =>
       `<button data-ir="${ir({ marca: m })}"${i >= marcas.length ? ' aria-hidden="true" tabindex="-1"' : ""}>${
         (C.logosMarcas || {})[m] ? `<img src="${esc(C.logosMarcas[m])}" alt="${esc(m)}">` : `<span>${esc(m)}</span>`}</button>`).join("");
+    const camp = C.campanas || [];
+    const campanas = camp.length ? `
+      <section class="campanas" aria-label="Campañas">
+        <div class="campanas__pista" id="campPista">${camp.map((c, i) => `
+          <a class="banner" href="#catalogo" data-ir="${ir(c.ir || {})}" aria-label="${esc(c.titulo)}">
+            <img src="${esc(c.imagen)}" alt="" loading="${i < 2 ? "eager" : "lazy"}" width="1080" height="1350">
+            <div class="banner__txt">
+              <span class="banner__marca">${esc(c.marca || "")}</span>
+              ${c.cursiva ? `<em>${esc(c.cursiva)}</em>` : ""}
+              <h3>${esc(c.titulo)}</h3>
+              <span class="banner__btn">${esc(c.boton || "Ver más")}</span>
+            </div>
+          </a>`).join("")}
+        </div>
+        <div class="campanas__nav">
+          <button class="flechita" data-camp="-1" aria-label="Anterior">‹</button>
+          <div class="campanas__puntos">${camp.map((_, i) => `<span${i === 0 ? ' class="on"' : ""}></span>`).join("")}</div>
+          <button class="flechita" data-camp="1" aria-label="Siguiente">›</button>
+        </div>
+      </section>` : "";
+    const F = C.favoritos;
+    const favs = F ? F.productos.map(porId).filter(Boolean) : [];
+    const favoritos = favs.length ? `
+      <section class="sec fav"><div class="in fav__in">
+        <div class="fav__cab">
+          <p class="eti">Selección SR</p>
+          <h2 class="fav__titulo">${esc(F.titulo)}</h2>
+          <p class="sub">${esc(F.subtitulo || "")}</p>
+          <a class="btn btn--negro" href="#catalogo" data-ir="${ir(F.ir || {})}">${esc(F.boton || "Ver catálogo")}</a>
+        </div>
+        <div class="fav__lado">
+          <div class="fav__pista" id="favPista">${favs.map(tarjeta).join("")}</div>
+          <div class="campanas__nav">
+            <button class="flechita" data-fav="-1" aria-label="Anterior">‹</button>
+            <span class="fav__cont" id="favCont">1/${favs.length}</span>
+            <button class="flechita" data-fav="1" aria-label="Siguiente">›</button>
+          </div>
+        </div>
+      </div></section>` : "";
     const V = C.videos || {};
     const fondoVideo = (v) => v ? `<video class="genero__vid" src="${esc(v.video)}" poster="${esc(v.imagen)}" muted loop playsinline autoplay preload="metadata"></video>` : "";
     const conoce = V.presentacion ? `
@@ -271,6 +310,7 @@
         <li>${ICONOS.caja}<span>Envíos a toda Colombia</span></li>
       </ul></section>
       <section class="marcas" aria-label="Marcas"><div class="marcas__pista">${pista}</div></section>
+      ${campanas}
 
       <section class="sec"><div class="in">
         <div class="sec__cab"><div><p class="eti">Listo para enviar</p><h2 class="titulo">Entrega inmediata</h2>
@@ -279,6 +319,7 @@
         <div class="rejilla">${destacados.map(tarjeta).join("")}</div>
       </div></section>
       ${conoce}
+      ${favoritos}
 
       <section class="sec sec--gris"><div class="in">
         <div class="generos">
@@ -344,6 +385,17 @@
       bp.addEventListener("click", () => { vp.controls = true; vp.play().catch(() => {}); bp.hidden = true; });
       vp.addEventListener("ended", () => { vp.controls = false; bp.hidden = false; });
     }
+    // Carruseles deslizables (campañas y favoritos): flechas + puntos/contador
+    const carrusel = (pista, attr, alMover) => {
+      if (!pista) return;
+      const paso = () => { const h = pista.firstElementChild; return h ? h.getBoundingClientRect().width + parseFloat(getComputedStyle(pista).columnGap || 0) : 300; };
+      $$(`[${attr}]`).forEach((b) => b.addEventListener("click", () => pista.scrollBy({ left: paso() * Number(b.getAttribute(attr)), behavior: "smooth" })));
+      const actual = () => alMover(Math.round(pista.scrollLeft / paso()), pista.children.length, pista.scrollLeft + pista.clientWidth >= pista.scrollWidth - 4);
+      pista.addEventListener("scroll", () => { cancelAnimationFrame(pista._r); pista._r = requestAnimationFrame(actual); }, { passive: true });
+      actual();
+    };
+    carrusel($("#campPista"), "data-camp", (i, n, fin) => $$(".campanas__puntos span").forEach((p, k) => p.classList.toggle("on", k === (fin ? n - 1 : i))));
+    carrusel($("#favPista"), "data-fav", (i, n, fin) => { const c = $("#favCont"); if (c) c.textContent = `${fin ? n : i + 1}/${n}`; });
     if (quieto) $$(".genero__vid").forEach((v) => { v.removeAttribute("autoplay"); v.pause(); });
   }
 

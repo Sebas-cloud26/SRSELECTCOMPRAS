@@ -59,6 +59,28 @@ window.SR_CONFIG = {
       boton: "Cotizar por WhatsApp", destino: "cotizar", imagen: "assets/video/hero-3.jpg", video: "assets/video/hero-3.mp4" },
   ],
 
+  // CAMPAÑAS: banners grandes de la página de inicio (temporadas, promociones, colecciones).
+  // marca: texto pequeño de arriba · titulo: texto grande · cursiva: palabra en letra elegante (opcional)
+  // ir: a qué productos lleva el botón, ej. { marca: "Hugo Boss" }, { genero: "mujer" }, { categoria: "Relojes" }
+  campanas: [
+    { imagen: "assets/campanas/boss-polos.jpg", marca: "BOSS", titulo: "Nueva colección", cursiva: "Polos",
+      boton: "Ver Hugo Boss", ir: { marca: "Hugo Boss" } },
+    { imagen: "assets/campanas/bolsos.jpg", marca: "Mujer", titulo: "Bolsos de diseñador", cursiva: "Favoritos",
+      boton: "Ver bolsos", ir: { categoria: "Bolsos" } },
+    { imagen: "assets/campanas/relojes.jpg", marca: "Tecnología", titulo: "Relojes inteligentes", cursiva: "Lo nuevo",
+      boton: "Ver tecnología", ir: { categoria: "Tecnología" } },
+    { imagen: "assets/campanas/tenis-mk.jpg", marca: "Michael Kors", titulo: "Tenis originales", cursiva: "Tendencia",
+      boton: "Ver Michael Kors", ir: { marca: "Michael Kors" } },
+    { imagen: "assets/campanas/boss-camisetas.jpg", marca: "Hombre", titulo: "Camisetas y polos", cursiva: "Básicos",
+      boton: "Ver hombre", ir: { genero: "hombre" } },
+  ],
+
+  // FAVORITOS DE LA SEMANA: escribe los números (id) de los productos que quieres mostrar
+  favoritos: {
+    titulo: "Favoritos de la semana", subtitulo: "Lo más pedido por nuestros clientes",
+    boton: "Ver catálogo", ir: {}, productos: [5, 3, 6, 1, 2, 7, 10, 11],
+  },
+
   // Videos de la página de inicio
   videos: {
     presentacion: { video: "assets/video/presentacion.mp4", imagen: "assets/video/presentacion.jpg" },
