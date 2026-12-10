@@ -17,15 +17,25 @@ window.SR_CONFIG = {
   mediosAbono: ["Nequi", "Daviplata", "Bancolombia", "Bre-B"],
 
   // Marcas del carrusel y del menú
-  marcas: ["Nike", "Adidas", "Michael Kors", "Karl Lagerfeld", "Coach", "Nautica",
-           "Hugo Boss", "Calvin Klein", "Puma", "Guess", "Tommy Hilfiger"],
+  marcas: ["Nike", "Adidas", "Michael Kors", "Karl Lagerfeld", "Coach", "Nautica", "Hugo Boss",
+           "Calvin Klein", "Puma", "Guess", "Tommy Hilfiger", "Under Armour", "U.S. Polo Assn."],
 
   // Logo de cada marca para el carrusel (archivo en assets/marcas/).
-  // Las marcas sin logo aparecen con su nombre escrito.
+  // Las marcas sin logo aparecen con su nombre escrito. El tamaño de cada logo se ajusta solo.
   logosMarcas: {
     "Nike": "assets/marcas/nike.svg",
     "Adidas": "assets/marcas/adidas.svg",
+    "Michael Kors": "assets/marcas/michael-kors.png",
+    "Karl Lagerfeld": "assets/marcas/karl-lagerfeld.png",
+    "Coach": "assets/marcas/coach.png",
+    "Nautica": "assets/marcas/nautica.png",
+    "Hugo Boss": "assets/marcas/boss.png",
+    "Calvin Klein": "assets/marcas/calvin-klein.png",
     "Puma": "assets/marcas/puma.svg",
+    "Guess": "assets/marcas/guess.png",
+    "Tommy Hilfiger": "assets/marcas/tommy-hilfiger.png",
+    "Under Armour": "assets/marcas/under-armour.png",
+    "U.S. Polo Assn.": "assets/marcas/us-polo.png",
   },
 
   // Mensajes de la barra superior

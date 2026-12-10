@@ -189,6 +189,14 @@
   setInterval(anuncio, 4500);
 
 
+  /* ---------- Logos del carrusel: cada uno con un tamaño equilibrado según su forma ---------- */
+  function medirLogo(img) {
+    if (!img.naturalWidth) return;
+    const r = img.naturalWidth / img.naturalHeight;            // ancho ÷ alto
+    img.style.setProperty("--h", Math.min(r < 0.8 ? 66 : 54, Math.max(16, Math.sqrt(4200 / r))).toFixed(1));
+  }
+  document.addEventListener("load", (e) => { if (e.target.matches?.(".marcas__pista img")) medirLogo(e.target); }, true);
+
   /* =========================================================
      VISTAS
      ========================================================= */
@@ -225,7 +233,7 @@
     const marcas = marcasTodas().filter((m) => C.marcas.includes(m));
     const pista = [...marcas, ...marcas].map((m, i) =>
       `<button data-ir="${ir({ marca: m })}"${i >= marcas.length ? ' aria-hidden="true" tabindex="-1"' : ""}>${
-        (C.logosMarcas || {})[m] ? `<img src="${esc(C.logosMarcas[m])}" alt="${esc(m)}" height="44" loading="lazy">` : `<span>${esc(m)}</span>`}</button>`).join("");
+        (C.logosMarcas || {})[m] ? `<img src="${esc(C.logosMarcas[m])}" alt="${esc(m)}">` : `<span>${esc(m)}</span>`}</button>`).join("");
     const testis = C.testimonios.length ? `
       <section class="sec sec--gris"><div class="in">
         <div class="sec__cab"><div><p class="eti">Clientes</p><h2 class="titulo">Lo que dicen</h2></div></div>
@@ -538,7 +546,7 @@
     else if (h === "pedido") html = vPedido();
     else if (h === "politicas") html = vPoliticas();
     else if (h === "equipo") html = vEquipo();
-    else { html = vInicio(); despues = iniciarHero; arriba = h !== "encargos"; }
+    else { html = vInicio(); despues = () => { iniciarHero(); $$(".marcas__pista img").forEach((i) => i.complete && medirLogo(i)); }; arriba = h !== "encargos"; }
     vista.innerHTML = html;
     despues();
     document.title = h === "inicio" || h === "encargos" ? C.nombre : `${C.nombre} · ${h.split("-")[0][0].toUpperCase() + h.split("-")[0].slice(1)}`;
