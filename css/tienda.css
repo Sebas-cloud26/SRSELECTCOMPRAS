@@ -294,7 +294,6 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .pagina h2 { font-size: 20px; margin: 34px 0 10px; letter-spacing: .04em; }
 .pagina p, .pagina li { color: var(--carbon); }
 .borrador { background: var(--gris-1); border-left: 3px solid var(--oro); padding: 12px 16px; font-size: 14px; }
-.equipo { max-width: 420px; margin: 60px auto 100px; border: 1px solid var(--gris-2); padding: 32px; display: flex; flex-direction: column; gap: 16px; }
 
 /* Pie */
 .pie { background: var(--negro); color: var(--gris-2); padding-top: 64px; }

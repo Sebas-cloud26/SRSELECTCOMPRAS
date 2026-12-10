@@ -1,6 +1,6 @@
 /* =========================================================
    SR SELECT SHOP · tienda base (fase 1, sin servidor todavía)
-   Vistas por #: inicio, catalogo, producto-ID, checkout, pedido, politicas, equipo
+   Vistas por #: inicio, catalogo, producto-ID, checkout, pedido, politicas (el panel del equipo está en panel.html)
    ========================================================= */
 (function () {
   "use strict";
@@ -618,17 +618,6 @@
     </div>`;
   }
 
-  function vEquipo() {
-    return `<div class="in"><div class="equipo">
-      <img src="assets/logo-mark.png" alt="" width="80" style="margin:0 auto">
-      <h1 class="titulo" style="font-size:24px;text-align:center">Panel del equipo</h1>
-      <p class="borrador">El acceso del equipo (pedidos, inventario, finanzas) se activa en la fase 1 con el servidor de la tienda.</p>
-      <div class="campo"><label for="u">Correo</label><input id="u" type="email" disabled></div>
-      <div class="campo"><label for="c">Contraseña</label><input id="c" type="password" disabled></div>
-      <button class="btn btn--negro" disabled>Ingresar</button>
-    </div></div>`;
-  }
-
   /* ---------- Enrutador ---------- */
   function render() {
     clearTimeout(temporizadorHero);
@@ -639,7 +628,7 @@
     else if (h === "checkout") { html = vCheckout(); despues = enlazarCheckout; }
     else if (h === "pedido") html = vPedido();
     else if (h === "politicas") html = vPoliticas();
-    else if (h === "equipo") html = vEquipo();
+    else if (h === "equipo") { location.replace("panel.html"); return; }
     else { html = vInicio(); despues = () => { iniciarHero(); $$(".marcas__pista img").forEach((i) => i.complete && medirLogo(i)); }; arriba = h !== "encargos"; }
     vista.innerHTML = html;
     despues();
