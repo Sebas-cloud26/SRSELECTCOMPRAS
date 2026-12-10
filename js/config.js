@@ -45,18 +45,26 @@ window.SR_CONFIG = {
     "Productos 100% originales",
   ],
 
-  // Portada: cada lámina puede llevar "imagen" o "video" (ruta del archivo) cuando los tengas
+  // Portada: cada lámina puede llevar "video" (vertical, de celular) e "imagen" (se ve mientras carga
+  // o si el celular está en modo ahorro). Cada lámina dura lo que dure su video.
   hero: [
     { eyebrow: "Personal shopper · USA", titulo: "Lo original de Estados Unidos,", acento: "elegido para ti.",
       texto: "Ropa, tenis, bolsos y más de las marcas que amas, con entrega inmediata o por encargo.",
-      boton: "Ver entrega inmediata", destino: "inmediata", imagen: "", video: "" },
+      boton: "Ver entrega inmediata", destino: "inmediata", imagen: "assets/video/hero-1.jpg", video: "assets/video/hero-1.mp4" },
     { eyebrow: "Encargos USA", titulo: "Sepáralo hoy", acento: "con solo el 50%.",
       texto: "Pides, abonas la mitad y el resto lo pagas cuando tu producto llega a Colombia.",
-      boton: "Cómo funciona", destino: "encargos", imagen: "", video: "" },
+      boton: "Cómo funciona", destino: "encargos", imagen: "assets/video/hero-2.jpg", video: "assets/video/hero-2.mp4" },
     { eyebrow: "¿No lo encuentras?", titulo: "Envíanos el link", acento: "y te lo cotizamos.",
       texto: "Cualquier producto de una tienda de Estados Unidos, directo por WhatsApp.",
-      boton: "Cotizar por WhatsApp", destino: "cotizar", imagen: "", video: "" },
+      boton: "Cotizar por WhatsApp", destino: "cotizar", imagen: "assets/video/hero-3.jpg", video: "assets/video/hero-3.mp4" },
   ],
+
+  // Videos de la página de inicio
+  videos: {
+    presentacion: { video: "assets/video/presentacion.mp4", imagen: "assets/video/presentacion.jpg" },
+    mujer: { video: "assets/video/mujer.mp4", imagen: "assets/video/mujer.jpg" },
+    hombre: { video: "assets/video/hombre.mp4", imagen: "assets/video/hombre.jpg" },
+  },
 
   // Testimonios reales de clientes. Se muestran solo cuando haya al menos uno.
   // { nombre: "Nombre", ciudad: "Ciudad", texto: "Lo que dijo" }

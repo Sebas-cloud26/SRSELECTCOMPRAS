@@ -211,15 +211,17 @@
   function vInicio() {
     const destacados = P.filter((p) => p.destacado).slice(0, 8);
     const slides = C.hero.map((h, i) => {
-      const media = h.video ? `<div class="hero__media"><video src="${esc(h.video)}" autoplay muted loop playsinline></video></div>`
-        : h.imagen ? `<div class="hero__media"><img src="${esc(h.imagen)}" alt=""></div>` : "";
+      const media = h.video
+        ? `<div class="hero__clip"><video src="${esc(h.video)}" poster="${esc(h.imagen || "")}" muted playsinline preload="${i === 0 ? "auto" : "metadata"}"></video></div>`
+        : h.imagen ? `<div class="hero__clip"><img src="${esc(h.imagen)}" alt=""></div>`
+        : `<div class="hero__logo"><img src="assets/logo-sr-select.png" alt="" width="360" height="300"></div>`;
       const accion = h.destino === "cotizar"
         ? `<a class="btn btn--oro" href="${waLink(MSG_COTIZAR)}" target="_blank" rel="noopener">${esc(h.boton)}</a>`
         : h.destino === "encargos"
           ? `<a class="btn btn--oro" href="#encargos">${esc(h.boton)}</a>`
           : `<a class="btn btn--oro" href="#catalogo" data-ir="${ir({ disp: "disponible" })}">${esc(h.boton)}</a>`;
       return `<div class="hero__lam${i === 0 ? " activa" : ""}" data-lam="${i}">
-        ${media}<div class="hero__fondo"></div>
+        <div class="hero__fondo"></div>
         <div class="hero__in">
           <div>
             <p class="eti">${esc(h.eyebrow)}</p>
@@ -227,13 +229,32 @@
             <p class="hero__txt">${esc(h.texto)}</p>
             <div class="hero__acc">${accion}<a class="btn btn--linea" href="#catalogo" data-ir="${ir({})}">Ver catálogo</a></div>
           </div>
-          <div class="hero__logo"><img src="assets/logo-sr-select.png" alt="" width="360" height="300"></div>
+          ${media}
         </div></div>`;
     }).join("");
     const marcas = marcasTodas().filter((m) => C.marcas.includes(m));
     const pista = [...marcas, ...marcas].map((m, i) =>
       `<button data-ir="${ir({ marca: m })}"${i >= marcas.length ? ' aria-hidden="true" tabindex="-1"' : ""}>${
         (C.logosMarcas || {})[m] ? `<img src="${esc(C.logosMarcas[m])}" alt="${esc(m)}">` : `<span>${esc(m)}</span>`}</button>`).join("");
+    const V = C.videos || {};
+    const fondoVideo = (v) => v ? `<video class="genero__vid" src="${esc(v.video)}" poster="${esc(v.imagen)}" muted loop playsinline autoplay preload="metadata"></video>` : "";
+    const conoce = V.presentacion ? `
+      <section class="sec sec--negra conoce"><div class="in conoce__in">
+        <div class="conoce__video">
+          <video id="videoPresentacion" src="${esc(V.presentacion.video)}" poster="${esc(V.presentacion.imagen)}" playsinline preload="none"></video>
+          <button class="conoce__play" id="playPresentacion" aria-label="Ver video de presentación con sonido">
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+        </div>
+        <div>
+          <p class="eti">Quién está detrás</p>
+          <h2 class="titulo">Tu personal shopper en Estados Unidos</h2>
+          <p class="sub" style="color:var(--gris-4)">Recorro las tiendas oficiales por ti, te muestro los productos por videollamada y te los traigo a Colombia. Sin riesgos: siempre el producto correcto y 100% original.</p>
+          <div class="hero__acc" style="margin-top:28px">
+            <a class="btn btn--oro" href="${waLink(MSG_GENERAL)}" target="_blank" rel="noopener">Escríbeme por WhatsApp</a>
+            <a class="btn btn--linea" style="color:var(--oro-claro)" href="#encargos">Cómo funciona</a>
+          </div>
+        </div>
+      </div></section>` : "";
     const testis = C.testimonios.length ? `
       <section class="sec sec--gris"><div class="in">
         <div class="sec__cab"><div><p class="eti">Clientes</p><h2 class="titulo">Lo que dicen</h2></div></div>
@@ -257,11 +278,12 @@
           <a href="#catalogo" data-ir="${ir({})}">Ver todo</a></div>
         <div class="rejilla">${destacados.map(tarjeta).join("")}</div>
       </div></section>
+      ${conoce}
 
       <section class="sec sec--gris"><div class="in">
         <div class="generos">
-          <a class="genero" href="#catalogo" data-ir="${ir({ genero: "mujer" })}"><div><h3>Mujer</h3><p>Bolsos, tenis, ropa y accesorios</p><span>Explorar</span></div></a>
-          <a class="genero" href="#catalogo" data-ir="${ir({ genero: "hombre" })}"><div><h3>Hombre</h3><p>Tenis, polos, relojes y más</p><span>Explorar</span></div></a>
+          <a class="genero" href="#catalogo" data-ir="${ir({ genero: "mujer" })}">${fondoVideo(V.mujer)}<div><h3>Mujer</h3><p>Bolsos, tenis, ropa y accesorios</p><span>Explorar</span></div></a>
+          <a class="genero" href="#catalogo" data-ir="${ir({ genero: "hombre" })}">${fondoVideo(V.hombre)}<div><h3>Hombre</h3><p>Tenis, polos, relojes y más</p><span>Explorar</span></div></a>
         </div>
       </div></section>
 
@@ -288,21 +310,41 @@
   }
 
   function iniciarHero() {
-    clearInterval(temporizadorHero);
+    clearTimeout(temporizadorHero);
     const lams = $$(".hero__lam"), puntos = $$("[data-punto]");
-    if (lams.length < 2) return;
+    const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let n = 0;
+    // Cada lámina dura lo que dura su video (o 7 s si no tiene); si el video no arranca, pasa igual.
     const ver = (i) => {
       n = (i + lams.length) % lams.length;
-      lams.forEach((l, k) => l.classList.toggle("activa", k === n));
+      clearTimeout(temporizadorHero);
+      lams.forEach((l, k) => {
+        l.classList.toggle("activa", k === n);
+        const v = $("video", l);
+        if (v && k !== n) v.pause();
+      });
       puntos.forEach((p, k) => p.setAttribute("aria-current", String(k === n)));
+      const v = $("video", lams[n]);
+      if (quieto) return;
+      if (v) {
+        v.currentTime = 0;
+        v.play().catch(() => {});
+        const dur = (isFinite(v.duration) && v.duration > 0 ? v.duration : 8) * 1000;
+        temporizadorHero = setTimeout(siguiente, Math.max(6000, dur + 300));
+      } else temporizadorHero = setTimeout(siguiente, 7000);
     };
-    puntos.forEach((p) => p.addEventListener("click", () => { ver(Number(p.dataset.punto)); reiniciar(); }));
-    const reiniciar = () => {
-      clearInterval(temporizadorHero);
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) temporizadorHero = setInterval(() => ver(n + 1), 6500);
-    };
-    reiniciar();
+    const siguiente = () => { if (document.body.contains(lams[0])) ver(lams.length > 1 ? n + 1 : n); };
+    lams.forEach((l) => { const v = $("video", l); if (v) v.addEventListener("loadedmetadata", () => { if (l.classList.contains("activa") && !quieto) { clearTimeout(temporizadorHero); temporizadorHero = setTimeout(siguiente, Math.max(6000, (v.duration - v.currentTime) * 1000 + 300)); } }); });
+    puntos.forEach((p) => p.addEventListener("click", () => ver(Number(p.dataset.punto))));
+    ver(0);
+
+    // Video de presentación: se reproduce con sonido solo cuando la persona toca el botón
+    const vp = $("#videoPresentacion"), bp = $("#playPresentacion");
+    if (vp && bp) {
+      bp.addEventListener("click", () => { vp.controls = true; vp.play().catch(() => {}); bp.hidden = true; });
+      vp.addEventListener("ended", () => { vp.controls = false; bp.hidden = false; });
+    }
+    if (quieto) $$(".genero__vid").forEach((v) => { v.removeAttribute("autoplay"); v.pause(); });
   }
 
   function vCatalogo() {
@@ -537,7 +579,7 @@
 
   /* ---------- Enrutador ---------- */
   function render() {
-    clearInterval(temporizadorHero);
+    clearTimeout(temporizadorHero);
     const h = location.hash.slice(1) || "inicio";
     let html, despues = () => {}, arriba = true;
     if (h === "catalogo") { html = vCatalogo(); despues = enlazarCatalogo; }
