@@ -22,6 +22,6 @@ que se separan con el 50% y se cierran por WhatsApp.
 
 - **Valor del envío**: `envio` en `js/config.js`. Envío gratis desde un monto: `envioGratisDesde`.
 - **Fotos o video de portada**: llena `imagen` o `video` en cada lámina de `hero` en `js/config.js`.
-- **Tipografía**: el botón flotante "Letra" permite comparar Jost, Montserrat y Outfit. Se quita al elegir una.
+- **Tipografía**: Jost (Google Fonts).
 
 Se publica sola en Vercel al subir cambios a GitHub.

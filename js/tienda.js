@@ -188,15 +188,6 @@
   anuncio();
   setInterval(anuncio, 4500);
 
-  /* ---------- Selector de letra ---------- */
-  const letra = leer("sr_letra", "jost");
-  function ponerLetra(l) {
-    document.body.dataset.letra = l;
-    $$("#letras button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.letra === l)));
-    guardar("sr_letra", l);
-  }
-  ponerLetra(["jost", "montserrat", "outfit"].includes(letra) ? letra : "jost");
-  $("#letras").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) ponerLetra(b.dataset.letra); });
 
   /* =========================================================
      VISTAS

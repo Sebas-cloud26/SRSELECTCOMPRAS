@@ -21,8 +21,6 @@
   --lado: max(16px, env(safe-area-inset-left, 0px));
   --lado-d: max(16px, env(safe-area-inset-right, 0px));
 }
-body[data-letra="montserrat"] { --letra: "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif; }
-body[data-letra="outfit"] { --letra: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif; }
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
@@ -295,13 +293,6 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .menu-m details a { text-transform: none; letter-spacing: .02em; font-size: 15px; padding: 11px 34px; color: var(--gris-2); }
 .menu-m .oro { color: var(--oro-claro); }
 
-/* Selector de letra */
-.letras { position: fixed; left: calc(14px + env(safe-area-inset-left, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 45; display: flex; align-items: center; gap: 4px; background: var(--negro); color: var(--gris-2); border: 1px solid var(--oro); border-radius: 999px; padding: 5px 6px 5px 14px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
-.letras button { border: 0; border-radius: 999px; padding: 6px 12px; background: none; color: var(--gris-2); cursor: pointer; font-size: 13px; }
-.letras button[data-letra="jost"] { font-family: "Jost", sans-serif; }
-.letras button[data-letra="montserrat"] { font-family: "Montserrat", sans-serif; }
-.letras button[data-letra="outfit"] { font-family: "Outfit", sans-serif; }
-.letras button[aria-pressed="true"] { background: var(--oro); color: var(--negro); }
 
 /* Aviso */
 .aviso { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 30px); opacity: 0; background: var(--negro); color: var(--blanco); padding: 12px 20px; border-radius: var(--radio); font-size: 14px; z-index: 90; transition: all .3s; pointer-events: none; max-width: calc(100% - 32px); }
@@ -342,6 +333,5 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   .form { grid-template-columns: 1fr; }
   .resumen { position: static; }
   .pie__in { grid-template-columns: 1fr; }
-  .letras { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
   .marcas__pista button { font-size: 15px; padding: 0 22px; gap: 22px; }
 }
