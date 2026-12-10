@@ -25,7 +25,7 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--blanco); color: var(--negro); font-family: var(--letra); font-size: 16px; line-height: 1.55; overflow-x: clip; -webkit-font-smoothing: antialiased; }
-img { max-width: 100%; display: block; }
+img { max-width: 100%; height: auto; display: block; }
 a { color: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
@@ -114,9 +114,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .marcas { border-block: 1px solid var(--gris-2); background: var(--blanco); overflow: hidden; padding: 18px 0; }
 .marcas__pista { display: flex; width: max-content; animation: desliza 38s linear infinite; }
 .marcas:hover .marcas__pista { animation-play-state: paused; }
-.marcas__pista button { flex: none; border: 0; background: none; cursor: pointer; padding: 0 34px; font-size: 18px; letter-spacing: .26em; text-transform: uppercase; color: var(--gris-6); font-weight: 400; white-space: nowrap; display: flex; align-items: center; gap: 34px; }
-.marcas__pista button::after { content: ""; width: 5px; height: 5px; background: var(--oro); transform: rotate(45deg); }
-.marcas__pista button:hover { color: var(--negro); }
+.marcas__pista button { flex: none; border: 0; background: none; cursor: pointer; padding: 0 clamp(26px, 4vw, 56px); height: 64px; display: flex; align-items: center; font-size: 19px; letter-spacing: .24em; text-transform: uppercase; color: var(--negro); font-weight: 500; white-space: nowrap; }
+.marcas__pista img { height: 44px; width: auto; max-width: 180px; object-fit: contain; }
+.marcas__pista button:hover { opacity: .65; }
 
 /* Secciones */
 .sec { padding-block: clamp(56px, 7vw, 96px); }
@@ -329,9 +329,30 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   .pasos { grid-template-columns: 1fr; }
   .rejilla { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 12px; }
   .ph__marca { font-size: 15px; letter-spacing: .14em; }
+  .chip { top: 8px; left: 8px; font-size: 9.5px; padding: 4px 7px; letter-spacing: .06em; white-space: nowrap; }
   .ficha, .pago { grid-template-columns: 1fr; }
   .form { grid-template-columns: 1fr; }
   .resumen { position: static; }
   .pie__in { grid-template-columns: 1fr; }
-  .marcas__pista button { font-size: 15px; padding: 0 22px; gap: 22px; }
+  .marcas__pista button { height: 48px; font-size: 15px; }
+  .marcas__pista img { height: 32px; max-width: 130px; }
+}
+/* Celulares pequeños (iPhone SE 1.ª gen., Galaxy pequeños) */
+@media (max-width: 380px) {
+  .cab__in { gap: 2px; padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  .icono { width: 40px; height: 40px; }
+  .marca { gap: 8px; min-width: 0; }
+  .marca img { width: 34px; }
+  .marca__txt { font-size: 12px; letter-spacing: .18em; }
+  .marca__txt small { font-size: 7px; letter-spacing: .24em; }
+  .rejilla { gap: 20px 10px; }
+  .prod__nom { font-size: 14px; }
+  .prod__precio { font-size: 15px; }
+  .chip { top: 8px; left: 8px; font-size: 9px; padding: 4px 7px; letter-spacing: .08em; }
+  .talla { min-width: 72px; }
+}
+/* Pantallas muy angostas (Galaxy Fold cerrado) */
+@media (max-width: 300px) {
+  .marca__txt { display: none; }
+  .rejilla { grid-template-columns: 1fr; }
 }

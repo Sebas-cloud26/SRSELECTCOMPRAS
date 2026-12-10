@@ -224,7 +224,8 @@
     }).join("");
     const marcas = marcasTodas().filter((m) => C.marcas.includes(m));
     const pista = [...marcas, ...marcas].map((m, i) =>
-      `<button data-ir="${ir({ marca: m })}"${i >= marcas.length ? ' aria-hidden="true" tabindex="-1"' : ""}>${esc(m)}</button>`).join("");
+      `<button data-ir="${ir({ marca: m })}"${i >= marcas.length ? ' aria-hidden="true" tabindex="-1"' : ""}>${
+        (C.logosMarcas || {})[m] ? `<img src="${esc(C.logosMarcas[m])}" alt="${esc(m)}" height="44" loading="lazy">` : `<span>${esc(m)}</span>`}</button>`).join("");
     const testis = C.testimonios.length ? `
       <section class="sec sec--gris"><div class="in">
         <div class="sec__cab"><div><p class="eti">Clientes</p><h2 class="titulo">Lo que dicen</h2></div></div>

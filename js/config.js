@@ -20,6 +20,14 @@ window.SR_CONFIG = {
   marcas: ["Nike", "Adidas", "Michael Kors", "Karl Lagerfeld", "Coach", "Nautica",
            "Hugo Boss", "Calvin Klein", "Puma", "Guess", "Tommy Hilfiger"],
 
+  // Logo de cada marca para el carrusel (archivo en assets/marcas/).
+  // Las marcas sin logo aparecen con su nombre escrito.
+  logosMarcas: {
+    "Nike": "assets/marcas/nike.svg",
+    "Adidas": "assets/marcas/adidas.svg",
+    "Puma": "assets/marcas/puma.svg",
+  },
+
   // Mensajes de la barra superior
   anuncios: [
     "Encargos desde USA: sepáralos con solo el 50%",
