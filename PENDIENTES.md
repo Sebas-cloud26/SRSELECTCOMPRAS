@@ -8,11 +8,11 @@
 - Más videos para portada, Mujer y Hombre cuando los tenga.
 - Fotos para los banners de campaña y los títulos de cada temporada.
 - Logo de Nautica con letras (opcional).
-- Franja de marcas: ¿fondo blanco o negro?
-- Envío gratis: ¿desde qué valor de compra? (o sin envío gratis).
-- Datos para recibir el abono: Nequi, Daviplata, Bancolombia, Bre-B.
+- Envío nacional: ¿se cobra fijo $15.000 o según la transportadora?
+- Tiempo de entrega: ¿15 a 20 días hábiles o calendario? (sus piezas dicen las dos cosas).
 - Testimonios reales de clientes (con su permiso).
-- Revisión del abogado (políticas, retracto, datos personales) y del contador.
+- Revisión del abogado: retracto (Ley 1480 art. 47), garantía legal como intermediario, abono no reembolsable, "no hay cancelaciones", datos personales. Ver notas en el chat del 10-dic-2026.
+- Revisión del contador.
 
 ## Fase 1 · tienda real con servidor
 - Servidor y base de datos (Cloudflare Pages + D1 + R2), con inicio de sesión seguro.

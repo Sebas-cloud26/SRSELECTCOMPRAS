@@ -417,3 +417,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   .marca__txt { display: none; }
   .rejilla { grid-template-columns: 1fr; }
 }
+.ok__caja ul.cuentas { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.cuentas li { border-top: 1px solid var(--carbon); padding-top: 12px; }
+.cuentas span { display: block; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--gris-4); }
+.ok__caja .cuentas b { font-size: 18px; color: var(--blanco); letter-spacing: .02em; }
+.cuentas small { display: block; font-size: 13px; color: var(--gris-4); }

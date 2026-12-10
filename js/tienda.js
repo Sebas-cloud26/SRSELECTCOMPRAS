@@ -332,10 +332,10 @@
         <div class="sec__cab"><div><p class="eti">Encargos USA</p><h2 class="titulo">Así funciona tu encargo</h2>
           <p class="sub" style="color:var(--gris-4)">Lo compramos por ti en Estados Unidos y te lo entregamos en Colombia.</p></div></div>
         <ol class="pasos">
-          <li><b>01</b><h3>Eliges</h3><p>Escoge un producto “Por encargo” o envíanos el link de lo que quieres.</p></li>
-          <li><b>02</b><h3>Separas</h3><p>Abonas <strong>solo el ${C.abonoPorcentaje}%</strong> por ${esc(C.mediosAbono.join(", "))}.</p></li>
+          <li><b>01</b><h3>Eliges</h3><p>Escoge un producto “Por encargo” o envíanos la foto o el link de lo que quieres. Si quieres, lo revisas en vivo por <strong>videollamada</strong> antes de confirmar.</p></li>
+          <li><b>02</b><h3>Separas</h3><p>Abonas <strong>solo el ${C.abonoPorcentaje}%</strong> por transferencia, Bre-B o tarjeta.</p></li>
           <li><b>03</b><h3>Lo traemos</h3><p>Llega en <strong>${esc(C.diasEncargo)}</strong>. Te avisamos en cada paso.</p></li>
-          <li><b>04</b><h3>Lo recibes</h3><p>Pagas el saldo más el envío y te lo despachamos a tu ciudad.</p></li>
+          <li><b>04</b><h3>Lo recibes</h3><p>Pagas el saldo más el envío y te lo despachamos a tu ciudad con número de guía.</p></li>
         </ol>
         <div class="cotizar">
           <div><h3>¿No encuentras lo que buscas?</h3><p>Envíanos una foto o el link de tu producto y te lo cotizamos.</p></div>
@@ -536,7 +536,7 @@
           <label class="check ancho"><input type="checkbox" id="datos" required><span>Autorizo el tratamiento de mis datos personales según la <a href="#politicas" target="_blank">política de privacidad</a> (Ley 1581 de 2012).</span></label>
           <p class="error ancho" id="errForm" hidden></p>
           <button class="btn btn--oro btn--ancho ancho" type="submit">Confirmar pedido</button>
-          <p class="ancho" style="font-size:14px;color:var(--gris-6);margin:0">Al confirmar te damos un número de pedido y te llevamos a WhatsApp para enviar tu abono por ${esc(C.mediosAbono.join(", "))}.</p>
+          <p class="ancho" style="font-size:14px;color:var(--gris-6);margin:0">Al confirmar te damos un número de pedido y te llevamos a WhatsApp para enviar tu abono por transferencia Bancolombia, Bre-B o link de pago con tarjeta.</p>
         </form>
         <aside class="resumen"><h2>Tu pedido</h2>${resumenHTML(carrito, costoEnvio(subtotal()))}</aside>
       </div></div>`;
@@ -576,7 +576,7 @@
       `Productos: ${pesos(sub)}`, `Envío: ${pd.envio ? pesos(pd.envio) : "Gratis"}`,
       `*Abono (${C.abonoPorcentaje}%): ${pesos(abono(sub))}*`, `Saldo antes del despacho: ${pesos(sub - abono(sub) + pd.envio)}`, "",
       `Nombre: ${pd.cliente.nombre}`, `Cédula: ${pd.cliente.cedula}`, `Celular: ${pd.cliente.celular}`,
-      `Ciudad: ${pd.cliente.ciudad}`, `Dirección: ${pd.cliente.direccion}`, "", "Quedo atento(a) a los datos para enviar el abono."].join("\n");
+      `Ciudad: ${pd.cliente.ciudad}`, `Dirección: ${pd.cliente.direccion}`, "", "Te envío el comprobante del abono."].join("\n");
   }
 
   function vPedido() {
@@ -589,8 +589,10 @@
       <div class="ok__num">${esc(pd.ref)}</div>
       <p class="sub" style="margin-inline:auto">Gracias, ${esc(pd.cliente.nombre.split(" ")[0])}. Para separar tu pedido envía el abono y el comprobante por WhatsApp.</p>
       <div class="ok__caja"><span>Abono para separar (${C.abonoPorcentaje}%)</span><b>${pesos(abono(sub))}</b>
-        <span style="color:var(--gris-4);font-size:14px">Medios de pago:</span><ul>${C.mediosAbono.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>
-        <p style="color:var(--gris-4);font-size:14px;margin:12px 0 0">Te enviamos los datos de la cuenta por WhatsApp.</p></div>
+        <span style="color:var(--gris-4);font-size:14px">Puedes pagar por:</span>
+        <ul class="cuentas">${C.cuentas.map((c) => `<li><span>${esc(c.medio)}</span><b>${esc(c.dato)}</b>${c.titular ? `<small>${esc(c.titular)}</small>` : ""}</li>`).join("")}
+          <li><span>Tarjeta de crédito o débito</span><b>Link de pago</b><small>Con un incremento del ${C.recargoTarjeta}%. Pídelo por WhatsApp.</small></li></ul>
+        <p style="color:var(--gris-4);font-size:14px;margin:12px 0 0">Envía el comprobante por WhatsApp para confirmar tu pedido.</p></div>
       <a class="btn btn--wa btn--ancho" href="${waLink(mensajePedido(pd))}" target="_blank" rel="noopener">Enviar pedido por WhatsApp</a>
       <div class="resumen" style="margin-top:26px"><h2>Resumen</h2>${resumenHTML(pd.items, pd.envio)}</div>
       <a class="volver" href="#inicio">← Seguir comprando</a>
@@ -598,21 +600,53 @@
   }
 
   function vPoliticas() {
+    const cuentas = C.cuentas.map((c) => `<li><b>${esc(c.medio)}:</b> ${esc(c.dato)}${c.titular ? ` · ${esc(c.titular)}` : ""}</li>`).join("");
     return `<div class="in pagina">
       <p class="eti">Ayuda</p><h1 class="titulo">Políticas de ${esc(C.nombre)}</h1>
       <p class="borrador">Borrador para revisión con abogado antes del lanzamiento.</p>
-      <h2>Cómo funcionan los pedidos</h2>
-      <p>Los productos de entrega inmediata están en Colombia. Los productos por encargo se compran en Estados Unidos y llegan en ${esc(C.diasEncargo)}.
-        Para separar cualquier pedido se paga un abono del ${C.abonoPorcentaje}% del valor de los productos. El saldo y el envío se pagan por transferencia antes del despacho.</p>
-      <h2>Envíos</h2>
-      <p>Envío nacional por transportadora: ${pesos(C.envio)}${C.envioGratisDesde ? `, gratis en compras desde ${pesos(C.envioGratisDesde)}` : ""}.</p>
-      <h2>Cancelaciones y devoluciones</h2>
+
+      <h2>Cómo comprar</h2>
+      <ol>
+        <li><b>Escoge tu producto</b> en la tienda o envíanos la foto o captura del producto que te gustó.</li>
+        <li><b>Programa tu compra</b> con un abono del ${C.abonoPorcentaje}% del valor total.</li>
+        <li><b>Videollamada (opcional):</b> si quieres estar seguro de tu compra, revisa tu producto en vivo antes de confirmar.</li>
+        <li><b>Rumbo a Colombia:</b> compramos y enviamos tu pedido desde Estados Unidos.</li>
+        <li><b>Recíbelo:</b> entrega estimada en ${esc(C.diasEncargo)}.</li>
+      </ol>
+
+      <h2>Medios de pago</h2>
+      <ul>${cuentas}
+        <li><b>Tarjeta de crédito o débito</b> (datáfono) o <b>link de pago:</b> incremento del ${C.recargoTarjeta}%.</li></ul>
+
+      <h2>Políticas de compra</h2>
       <ul>
-        <li>Si cancelas antes de que compremos tu producto, te devolvemos el 100% del abono en 3 días hábiles.</li>
-        <li>Si el producto se agota o hay un error nuestro, eliges: un producto similar, saldo a favor o la devolución del 100%.</li>
-        <li>Una vez comprado el producto en Estados Unidos no aplican cambios por gusto. Las condiciones del derecho de retracto se confirmarán con asesoría legal.</li>
+        <li>Antes de confirmar tu pedido, verifica bien <b>referencia, talla y color</b>.</li>
+        <li>Los productos por encargo se compran bajo pedido. Una vez confirmado y abonado, no hay cancelaciones ni cambios.</li>
+        <li>${esc(C.nombre)} es tu intermediario con las tiendas en Estados Unidos. <b>No aplican cambios por gusto, talla o color.</b></li>
+        <li>Los tiempos de entrega son estimados y pueden variar por transporte, aduanas o disponibilidad.</li>
+        <li>Cuando te avisemos que tu pedido está listo, tendrás <b>${C.diasPagoSaldo} días calendario para pagar el saldo</b>.</li>
+        <li>Pasados los ${C.diasPagoSaldo} días sin pago o retiro, el pedido se considera abandonado y el abono no es reembolsable.</li>
+        <li>Al confirmar tu pedido aceptas estas políticas.</li>
+        <li>Aplica el derecho de retracto de la Ley 1480 de 2011 para ventas a distancia en Colombia, en los casos que la ley establece.</li>
       </ul>
-      <h2>Garantía</h2><p>Todos los productos son originales. Las garantías por defectos de fábrica se gestionan según la Ley 1480 de 2011.</p>
+
+      <h2>Envíos</h2>
+      <ul>
+        <li><b>Las compras se realizan por ciclos:</b> te informamos las fechas de apertura y cierre de cada ciclo para recibir pedidos antes de comprar en Estados Unidos.</li>
+        <li>Una vez se despacha tu pedido desde Estados Unidos, la entrega en Colombia toma aproximadamente ${esc(C.diasEncargo)}.</li>
+        <li>Hacemos envíos nacionales a todo el país a través de ${esc(C.transportadoras.join(" o "))}. El costo del envío lo asume el cliente.</li>
+        <li>Cuando tu pedido esté en camino dentro de Colombia, te compartimos el número de guía para que lo rastrees en tiempo real.</li>
+        <li>Los tiempos son estimados y pueden variar por temporada alta, procesos aduaneros o disponibilidad del transportador.</li>
+      </ul>
+
+      <h2>Garantía de productos de tecnología</h2>
+      <ul>
+        <li>Los productos de tecnología (celulares, relojes, accesorios) cuentan con la <b>garantía original del fabricante</b> (Apple, Samsung, etc.), que aplica según las políticas de cada marca.</li>
+        <li>${esc(C.nombre)} actúa como intermediario en la compra. Te acompañamos en el proceso de garantía ante el fabricante.</li>
+        <li>Conserva la factura de compra que te entregamos: es el respaldo necesario para hacer válida la garantía ante el fabricante.</li>
+        <li>Por tratarse de productos de alto valor, recomendamos asegurar el envío, tanto el internacional como el nacional, para evitar inconvenientes por pérdida o daño en el trayecto.</li>
+      </ul>
+
       <h2>Privacidad</h2><p>Usamos tus datos solo para gestionar tus pedidos y, si lo autorizas, para enviarte novedades. Puedes pedir que los actualicemos o eliminemos escribiendo a ${esc(C.correo)}.</p>
       <h2>Peticiones, quejas y reclamos</h2><p>Escríbenos a ${esc(C.correo)} o por WhatsApp al ${esc(C.whatsappVisible)}. Respondemos en máximo 15 días hábiles.</p>
     </div>`;

@@ -14,7 +14,15 @@ window.SR_CONFIG = {
   envioGratisDesde: null,            // ej: 1000000 → envío gratis desde $1.000.000. null = no aplica
   diasEncargo: "15 a 20 días hábiles",
   maxUnidades: 10,
-  mediosAbono: ["Nequi", "Daviplata", "Bancolombia", "Bre-B"],
+  // Medios de pago (abono y saldo)
+  mediosAbono: ["Transferencia Bancolombia", "Bre-B", "Tarjeta o link de pago (+5%)"],
+  cuentas: [
+    { medio: "Bancolombia ahorros", dato: "60166765199", titular: "Sebastian Rengifo Ramirez" },
+    { medio: "Bre-B", dato: "@rengifo521" },
+  ],
+  recargoTarjeta: 5,                 // % adicional al pagar con tarjeta, datáfono o link de pago
+  transportadoras: ["Interrapidísimo", "Servientrega"],
+  diasPagoSaldo: 15,                 // días calendario para pagar el saldo cuando el pedido está listo
 
   // Marcas del carrusel y del menú
   marcas: ["Nike", "Adidas", "Michael Kors", "Karl Lagerfeld", "Coach", "Nautica", "Hugo Boss",
