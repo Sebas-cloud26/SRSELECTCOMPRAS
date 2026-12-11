@@ -1,9 +1,7 @@
 /* =========================================================
-   SR SELECT SHOP · PANEL DEL EQUIPO (versión de prueba)
-   Sirve para ver cómo se verá el panel. Todo funciona dentro del navegador
-   con datos de ejemplo: no hay servidor, no se guardan datos reales y
-   los cambios no se publican en la tienda.
-   La versión real (fase 1) tendrá inicio de sesión seguro en el servidor.
+   SR SELECT SHOP · PANEL DEL EQUIPO
+   Trabaja con la base de datos a través de /api/panel/...
+   El servidor revisa la sesión y los permisos de cada rol.
    ========================================================= */
 (function () {
   "use strict";
@@ -12,43 +10,46 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const app = $("#app");
 
-  const pesos = (n) => "$" + Math.round(n).toLocaleString("es-CO");
+  const pesos = (n) => "$" + Math.round(n || 0).toLocaleString("es-CO");
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  const leer = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+  const numero = (v) => Number(String(v ?? "").replace(/\D/g, "")) || 0;
+  const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
+  const fechaCorta = (f) => new Date(f.length === 10 ? f + "T12:00:00" : f)
+    .toLocaleDateString("es-CO", { day: "numeric", month: "short", timeZone: "America/Bogota" });
+  const fechaHora = (f) => new Date(f).toLocaleString("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" });
 
   function aviso(txt) {
     const a = $("#aviso");
     a.textContent = txt;
     a.classList.add("ver");
     clearTimeout(aviso.t);
-    aviso.t = setTimeout(() => a.classList.remove("ver"), 2600);
+    aviso.t = setTimeout(() => a.classList.remove("ver"), 2800);
   }
 
-  /* ---------- Usuarios de prueba ----------
-     Solo para probar cómo se ve. En la versión real las contraseñas
-     se guardan cifradas en el servidor, nunca dentro de la página. */
-  const USUARIOS_DEMO = {
-    jefe: { clave: "SRselect2026", nombre: "Jefe", rol: "dueno" },
-    ventas: { clave: "ventas2026", nombre: "Vendedor de prueba", rol: "vendedor" },
-  };
+  /* ---------- Conexión con el servidor ---------- */
+  async function api(ruta, metodo = "GET", datos) {
+    const op = { method: metodo, headers: {}, credentials: "same-origin" };
+    if (datos !== undefined) { op.headers["content-type"] = "application/json"; op.body = JSON.stringify(datos); }
+    let r;
+    try { r = await fetch("/api/panel/" + ruta, op); }
+    catch (e) { throw new Error("Sin conexión. Revisa tu internet e intenta de nuevo."); }
+    const res = await r.json().catch(() => ({}));
+    if (r.status === 401 && ruta !== "entrar" && ruta !== "clave") { sesion = null; render(); }
+    if (!r.ok) throw new Error(res.error || "Ocurrió un error. Intenta de nuevo.");
+    return res;
+  }
 
-  const ROLES = {
-    dueno: { nombre: "Dueño", secciones: ["resumen", "pedidos", "inventario", "portada", "finanzas", "equipo"] },
-    vendedor: { nombre: "Ventas", secciones: ["resumen", "pedidos", "inventario"] },
-    bodega: { nombre: "Bodega", secciones: ["inventario"] },
-  };
-
+  /* ---------- Roles y secciones ---------- */
+  const ROLES = { dueno: "Dueño", vendedor: "Ventas", bodega: "Bodega" };
   const SECCIONES = {
-    resumen: { nombre: "Resumen", icono: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>' },
-    pedidos: { nombre: "Pedidos", icono: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>' },
-    inventario: { nombre: "Inventario", icono: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>' },
-    portada: { nombre: "Portada y campañas", icono: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>' },
-    finanzas: { nombre: "Finanzas", icono: '<path d="M12 3v18"/><path d="M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/>' },
-    equipo: { nombre: "Equipo y roles", icono: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>' },
+    resumen: { nombre: "Resumen", permiso: "productos", icono: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>' },
+    pedidos: { nombre: "Pedidos", permiso: "pedidos", icono: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>' },
+    inventario: { nombre: "Inventario", permiso: "productos", icono: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>' },
+    finanzas: { nombre: "Finanzas", permiso: "finanzas", icono: '<path d="M12 3v18"/><path d="M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/>' },
+    equipo: { nombre: "Equipo y roles", permiso: "equipo", icono: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>' },
   };
+  const QUE_VE = { dueno: "Todo", vendedor: "Resumen, pedidos e inventario", bodega: "Resumen e inventario" };
 
-  /* ---------- Estados de un pedido ---------- */
   const ESTADOS = [
     { id: "pendiente", nombre: "Esperando abono", tono: "gris" },
     { id: "abonado", nombre: "Abono recibido", tono: "oro" },
@@ -56,56 +57,19 @@
     { id: "camino", nombre: "En camino a Colombia", tono: "oro" },
     { id: "listo", nombre: "Saldo pagado, listo para despacho", tono: "negro" },
     { id: "entregado", nombre: "Entregado", tono: "ok" },
+    { id: "cancelado", nombre: "Cancelado", tono: "gris" },
   ];
   const estadoPor = (id) => ESTADOS.find((e) => e.id === id) || ESTADOS[0];
+  const etiqueta = (estado) => { const e = estadoPor(estado); return `<span class="eti-est eti-est--${e.tono}">${esc(e.nombre)}</span>`; };
+  const ESTADO_TALLA = { disponible: "Entrega inmediata", pronto: "Llega pronto", encargo: "Por encargo" };
 
-  /* ---------- Datos de ejemplo (inventados, solo para ver el diseño) ---------- */
-  const PEDIDOS_EJEMPLO = [
-    { ref: "SR-2026-4821", fecha: "2026-12-09", cliente: "Cliente de ejemplo 1", ciudad: "Medellín", items: [{ id: 2, cant: 1, talla: "Única" }], estado: "pendiente" },
-    { ref: "SR-2026-4790", fecha: "2026-12-08", cliente: "Cliente de ejemplo 2", ciudad: "Bogotá", items: [{ id: 6, cant: 1, talla: "41" }, { id: 9, cant: 1, talla: "Única" }], estado: "abonado" },
-    { ref: "SR-2026-4733", fecha: "2026-12-05", cliente: "Cliente de ejemplo 3", ciudad: "Cali", items: [{ id: 4, cant: 1, talla: "Única" }], estado: "comprado" },
-    { ref: "SR-2026-4702", fecha: "2026-12-02", cliente: "Cliente de ejemplo 4", ciudad: "Barranquilla", items: [{ id: 5, cant: 2, talla: "M" }], estado: "camino" },
-    { ref: "SR-2026-4655", fecha: "2026-11-28", cliente: "Cliente de ejemplo 5", ciudad: "Pereira", items: [{ id: 1, cant: 1, talla: "40" }], estado: "listo" },
-    { ref: "SR-2026-4610", fecha: "2026-11-24", cliente: "Cliente de ejemplo 6", ciudad: "Bucaramanga", items: [{ id: 7, cant: 1, talla: "S" }, { id: 3, cant: 1, talla: "M" }], estado: "entregado" },
-  ];
+  let sesion = null;      // { usuario, permisos }
+  let D = {};              // datos cargados del servidor por sección
+  const puede = (p) => sesion?.permisos.includes(p);
+  const secciones = () => Object.keys(SECCIONES).filter((s) => puede(SECCIONES[s].permiso));
 
-  const GASTOS_EJEMPLO = [
-    { fecha: "2026-12-06", concepto: "Compra en tienda USA (pedido SR-2026-4733)", valor: 820000 },
-    { fecha: "2026-12-03", concepto: "Casillero y envío USA → Colombia", valor: 185000 },
-    { fecha: "2026-11-29", concepto: "Compra en tienda USA (pedido SR-2026-4702)", valor: 290000 },
-    { fecha: "2026-11-25", concepto: "Guías transportadora nacional", valor: 45000 },
-  ];
-
-  const EQUIPO_EJEMPLO = [
-    { nombre: "Jefe", usuario: "jefe", rol: "dueno", activo: true },
-    { nombre: "Vendedor de prueba", usuario: "ventas", rol: "vendedor", activo: true },
-    { nombre: "Persona de bodega (ejemplo)", usuario: "bodega", rol: "bodega", activo: false },
-  ];
-
-  const copia = (x) => JSON.parse(JSON.stringify(x));
-  let D = leer("sr_panel_demo", null);
-  function datosIniciales() {
-    return {
-      pedidos: copia(PEDIDOS_EJEMPLO),
-      gastos: copia(GASTOS_EJEMPLO),
-      equipo: copia(EQUIPO_EJEMPLO),
-      productos: copia(window.SR_PRODUCTOS || []).map((p) => ({ ...p, stock: Object.fromEntries(p.tallas.map((t) => [t.t, t.e === "disponible" ? 2 : 0])) })),
-      campanas: copia(C.campanas || []),
-    };
-  }
-  if (!D || !D.pedidos) D = datosIniciales();
-  const salvar = () => guardar("sr_panel_demo", D);
-
-  const prodPor = (id) => D.productos.find((p) => p.id === Number(id));
-  const totalPedido = (pd) => pd.items.reduce((s, i) => s + (prodPor(i.id)?.precio || 0) * i.cant, 0);
-  const abonoDe = (n) => Math.round((n * C.abonoPorcentaje) / 100);
-  const fechaCorta = (f) => new Date(f + "T12:00:00").toLocaleDateString("es-CO", { day: "numeric", month: "short" });
-
-  /* ---------- Sesión ---------- */
-  let sesion = null;
-  try { sesion = JSON.parse(sessionStorage.getItem("sr_panel_sesion")); } catch (e) {}
-
-  function vLogin(error) {
+  /* ---------- Inicio de sesión ---------- */
+  function vLogin() {
     return `<main class="login">
       <form class="login__caja" id="formLogin" novalidate>
         <img src="assets/logo-mark.png" alt="" width="72" height="57" class="login__logo">
@@ -114,138 +78,296 @@
         <div class="campo"><label for="usuario">Usuario</label><input id="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
         <div class="campo"><label for="clave">Contraseña</label>
           <div class="clave"><input id="clave" type="password" autocomplete="current-password" required>
-          <button type="button" class="clave__ver" id="verClave" aria-label="Mostrar contraseña">Ver</button></div></div>
-        <p class="error" id="errLogin" ${error ? "" : "hidden"}>${esc(error || "")}</p>
+          <button type="button" class="clave__ver" data-ver="clave" aria-label="Mostrar contraseña">Ver</button></div></div>
+        <p class="error" id="errLogin" hidden></p>
         <button class="btn btn--negro btn--ancho" type="submit">Ingresar</button>
-        <p class="login__nota">Versión de prueba con datos de ejemplo. Nada de lo que hagas aquí cambia la tienda.</p>
         <a class="login__volver" href="index.html">← Volver a la tienda</a>
       </form>
     </main>`;
   }
 
+  function enlazarVer() {
+    $$("[data-ver]").forEach((b) => b.addEventListener("click", () => {
+      const c = $("#" + b.dataset.ver);
+      const ver = c.type === "password";
+      c.type = ver ? "text" : "password";
+      b.textContent = ver ? "Ocultar" : "Ver";
+    }));
+  }
+
+  // Envía un formulario: bloquea el botón mientras espera y muestra el error si lo hay
+  async function enviando(form, errSel, tarea) {
+    const boton = $('button[type="submit"]', form);
+    const err = $(errSel, form.closest(".modal") || document);
+    if (boton.disabled) return;
+    boton.disabled = true;
+    err.hidden = true;
+    try { await tarea(); }
+    catch (e) { err.textContent = e.message; err.hidden = false; }
+    finally { boton.disabled = false; }
+  }
+
   function enlazarLogin() {
     const f = $("#formLogin");
     $("#usuario").focus();
-    $("#verClave").addEventListener("click", (e) => {
-      const c = $("#clave");
-      const ver = c.type === "password";
-      c.type = ver ? "text" : "password";
-      e.target.textContent = ver ? "Ocultar" : "Ver";
-    });
+    enlazarVer();
     f.addEventListener("submit", (e) => {
       e.preventDefault();
-      const u = f.usuario.value.trim().toLowerCase();
-      const k = f.clave.value;
-      const quien = USUARIOS_DEMO[u];
-      if (!u || !k) return mostrarError("Escribe tu usuario y tu contraseña.");
-      if (!quien || quien.clave !== k) return mostrarError("Usuario o contraseña incorrectos.");
-      sesion = { usuario: u, nombre: quien.nombre, rol: quien.rol };
-      try { sessionStorage.setItem("sr_panel_sesion", JSON.stringify(sesion)); } catch (err) {}
-      location.hash = "resumen";
-      render();
+      enviando(f, "#errLogin", async () => {
+        const usuario = f.usuario.value.trim(), clave = f.clave.value;
+        if (!usuario || !clave) throw new Error("Escribe tu usuario y tu contraseña.");
+        sesion = await api("entrar", "POST", { usuario, clave });
+        D = {};
+        if (!location.hash) location.hash = "resumen";
+        render();
+      });
     });
-    function mostrarError(t) { const p = $("#errLogin"); p.textContent = t; p.hidden = false; }
+  }
+
+  function vCambiarClave(obligatorio) {
+    return `<main class="login">
+      <form class="login__caja" id="formClave" novalidate>
+        <img src="assets/logo-mark.png" alt="" width="72" height="57" class="login__logo">
+        <h1 class="login__tit">${obligatorio ? "Crea tu contraseña" : "Cambiar contraseña"}</h1>
+        <p class="login__sub">${obligatorio ? "Por seguridad, cambia la contraseña temporal antes de seguir." : esc(sesion.usuario.nombre)}</p>
+        <div class="campo"><label for="actual">Contraseña ${obligatorio ? "temporal" : "actual"}</label><input id="actual" type="password" autocomplete="current-password" required></div>
+        <div class="campo"><label for="nueva">Contraseña nueva (mínimo 10 caracteres)</label>
+          <div class="clave"><input id="nueva" type="password" autocomplete="new-password" minlength="10" required>
+          <button type="button" class="clave__ver" data-ver="nueva" aria-label="Mostrar contraseña">Ver</button></div></div>
+        <div class="campo"><label for="repite">Repite la contraseña nueva</label><input id="repite" type="password" autocomplete="new-password" required></div>
+        <p class="error" id="errClave" hidden></p>
+        <button class="btn btn--negro btn--ancho" type="submit">Guardar contraseña</button>
+        ${obligatorio ? `<button type="button" class="login__volver" id="salirClave" style="background:none;border:0;cursor:pointer">Cerrar sesión</button>`
+          : `<a class="login__volver" href="#resumen" id="cancelarClave">← Volver al panel</a>`}
+      </form>
+    </main>`;
+  }
+
+  function enlazarCambiarClave() {
+    const f = $("#formClave");
+    $("#actual").focus();
+    enlazarVer();
+    $("#salirClave")?.addEventListener("click", salir);
+    $("#cancelarClave")?.addEventListener("click", () => { cambiandoClave = false; });
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      enviando(f, "#errClave", async () => {
+        if (f.nueva.value.length < 10) throw new Error("La contraseña nueva debe tener al menos 10 caracteres.");
+        if (f.nueva.value !== f.repite.value) throw new Error("Las contraseñas nuevas no coinciden.");
+        await api("clave", "POST", { actual: f.actual.value, nueva: f.nueva.value });
+        sesion.usuario.debeCambiar = false;
+        cambiandoClave = false;
+        location.hash = "resumen";
+        render();
+        aviso("Contraseña guardada");
+      });
+    });
+  }
+
+  async function salir() {
+    try { await api("salir", "POST", {}); } catch (e) {}
+    sesion = null; D = {};
+    history.replaceState(null, "", location.pathname);
+    render();
   }
 
   /* ---------- Estructura del panel ---------- */
   const icono = (s) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SECCIONES[s].icono}</svg>`;
 
   function marco(seccion, contenido) {
-    const permitidas = ROLES[sesion.rol].secciones;
     return `<div class="pnl">
       <aside class="pnl__lado">
         <a class="pnl__marca" href="#resumen"><img src="assets/logo-mark.png" alt="" width="40" height="32"><span>SR SELECT<small>Panel del equipo</small></span></a>
         <nav class="pnl__nav" aria-label="Secciones del panel">
-          ${permitidas.map((s) => `<a href="#${s}" class="${s === seccion ? "on" : ""}" ${s === seccion ? 'aria-current="page"' : ""}>${icono(s)}<span>${SECCIONES[s].nombre}</span></a>`).join("")}
+          ${secciones().map((s) => `<a href="#${s}" class="${s === seccion ? "on" : ""}" ${s === seccion ? 'aria-current="page"' : ""}>${icono(s)}<span>${SECCIONES[s].nombre}</span></a>`).join("")}
         </nav>
         <div class="pnl__yo">
-          <div><b>${esc(sesion.nombre)}</b><span>${esc(ROLES[sesion.rol].nombre)}</span></div>
+          <div><b>${esc(sesion.usuario.nombre)}</b><span>${esc(ROLES[sesion.usuario.rol])}</span></div>
           <a href="index.html" target="_blank" rel="noopener">Ver tienda</a>
+          <a href="#clave">Cambiar contraseña</a>
           <button id="salir">Cerrar sesión</button>
         </div>
       </aside>
-      <main class="pnl__main">
-        <div class="pnl__demo">Versión de prueba · datos de ejemplo · los cambios solo se ven en este dispositivo
-          <button id="reiniciar">Restablecer ejemplo</button></div>
-        ${contenido}
-      </main>
+      <main class="pnl__main">${contenido}</main>
     </div>`;
   }
 
   const cabeza = (titulo, sub, accion = "") =>
     `<header class="pnl__cab"><div><h1>${titulo}</h1>${sub ? `<p>${sub}</p>` : ""}</div>${accion}</header>`;
+  const cargando = (t) => cabeza(t, "Cargando…");
+  const falloCarga = (t, e) => cabeza(t, "") + `<p class="error">${esc(e.message)}</p><p><button class="btn btn--linea" id="reintentar">Reintentar</button></p>`;
 
-  const etiqueta = (estado) => { const e = estadoPor(estado); return `<span class="eti-est eti-est--${e.tono}">${esc(e.nombre)}</span>`; };
+  function abrirModal(html) {
+    const modal = document.createElement("div");
+    modal.className = "modal";
+    modal.innerHTML = html;
+    // Que ningún bloque se encoja cuando el contenido es más alto que la ventana
+    $$(".modal__caja > *", modal).forEach((x) => { x.style.flexShrink = "0"; });
+    document.body.appendChild(modal);
+    document.body.classList.add("sin-scroll");
+    const cerrar = () => { modal.remove(); document.body.classList.remove("sin-scroll"); };
+    $(".modal__x", modal)?.addEventListener("click", cerrar);
+    modal.addEventListener("click", (e) => { if (e.target === modal) cerrar(); });
+    return { modal, cerrar };
+  }
+
+  /* ---------- Carga de datos ---------- */
+  const CARGAS = {
+    pedidos: async () => { D.pedidos = (await api("pedidos")).pedidos; },
+    productos: async () => { D.productos = (await api("productos")).productos; },
+    finanzas: async () => { D.finanzas = await api("finanzas?mes=" + (D.mes || hoy().slice(0, 7))); },
+    equipo: async () => { D.equipo = (await api("equipo")).equipo; },
+  };
+  const NECESITA = { resumen: ["productos"], pedidos: ["pedidos"], inventario: ["productos"], finanzas: ["finanzas"], equipo: ["equipo"] };
 
   /* ---------- Resumen ---------- */
   function vResumen() {
-    const activos = D.pedidos.filter((p) => p.estado !== "entregado");
-    const sinAbono = D.pedidos.filter((p) => p.estado === "pendiente");
-    const vendido = D.pedidos.filter((p) => p.estado !== "pendiente").reduce((s, p) => s + totalPedido(p), 0);
-    const unidades = D.productos.reduce((s, p) => s + Object.values(p.stock).reduce((a, b) => a + b, 0), 0);
+    const pedidos = D.pedidos || [];
+    const activos = pedidos.filter((p) => !["entregado", "cancelado"].includes(p.estado));
+    const sinAbono = pedidos.filter((p) => p.estado === "pendiente");
+    const unidades = D.productos.reduce((s, p) => s + p.tallas.reduce((a, t) => a + (t.e === "disponible" ? t.stock : 0), 0), 0);
+    const publicados = D.productos.filter((p) => p.publicado).length;
     const kpi = (t, v, n) => `<div class="kpi"><span>${t}</span><b>${v}</b>${n ? `<small>${n}</small>` : ""}</div>`;
-    return cabeza(`Hola, ${esc(sesion.nombre)}`, "Así va la tienda hoy") +
+    const conPedidos = puede("pedidos");
+    return cabeza(`Hola, ${esc(sesion.usuario.nombre)}`, "Así va la tienda hoy") +
       `<div class="kpis">
-        ${kpi("Pedidos activos", activos.length, `${sinAbono.length} esperando abono`)}
-        ${kpi("Ventas con abono", pesos(vendido), "Pedidos con abono recibido")}
+        ${conPedidos ? kpi("Pedidos activos", activos.length, `${sinAbono.length} esperando abono`) : ""}
+        ${conPedidos ? kpi("Por cobrar", pesos(activos.filter((p) => p.estado !== "pendiente").reduce((s, p) => s + Math.max(0, p.total - p.pagado), 0)), "Saldos de pedidos con abono") : ""}
         ${kpi("Unidades en Colombia", unidades, "Entrega inmediata")}
-        ${kpi("Productos publicados", D.productos.length, "En el catálogo")}
+        ${kpi("Productos publicados", publicados, "En la tienda")}
       </div>
-      <section class="caja">
+      ${conPedidos ? `<section class="caja">
         <div class="caja__cab"><h2>Por hacer</h2><a href="#pedidos">Ver pedidos</a></div>
-        <ul class="tareas">
-          ${sinAbono.map((p) => `<li><span class="punto punto--gris"></span>Confirmar abono de <b>${esc(p.ref)}</b> · ${pesos(abonoDe(totalPedido(p)))}</li>`).join("")}
-          ${D.pedidos.filter((p) => p.estado === "abonado").map((p) => `<li><span class="punto punto--oro"></span>Comprar en USA el pedido <b>${esc(p.ref)}</b></li>`).join("")}
-          ${D.pedidos.filter((p) => p.estado === "listo").map((p) => `<li><span class="punto punto--negro"></span>Despachar <b>${esc(p.ref)}</b> a ${esc(p.ciudad)}</li>`).join("")}
-        </ul>
+        ${activos.length ? `<ul class="tareas">
+          ${sinAbono.map((p) => `<li><span class="punto punto--gris"></span>Confirmar abono de <b>${esc(p.ref)}</b> · ${pesos(p.abono)} · ${esc(p.cliente_nombre)}</li>`).join("")}
+          ${pedidos.filter((p) => p.estado === "abonado").map((p) => `<li><span class="punto punto--oro"></span>Comprar en USA el pedido <b>${esc(p.ref)}</b></li>`).join("")}
+          ${pedidos.filter((p) => p.estado === "listo").map((p) => `<li><span class="punto punto--negro"></span>Despachar <b>${esc(p.ref)}</b> a ${esc(p.ciudad)}</li>`).join("")}
+        </ul>` : `<p class="vacio">No hay pedidos pendientes.</p>`}
       </section>
-      <section class="caja">
-        <div class="caja__cab"><h2>Últimos pedidos</h2></div>
-        ${tablaPedidos(D.pedidos.slice(0, 4), false)}
-      </section>`;
+      <section class="caja"><div class="caja__cab"><h2>Últimos pedidos</h2></div>${tablaPedidos(pedidos.slice(0, 5), false)}</section>` : ""}`;
   }
 
   /* ---------- Pedidos ---------- */
   let filtroPedidos = "";
+  let buscarPed = "";
   function tablaPedidos(lista, editable) {
-    if (!lista.length) return `<p class="vacio">No hay pedidos con ese estado.</p>`;
+    if (!lista.length) return `<p class="vacio">No hay pedidos${editable && (filtroPedidos || buscarPed) ? " con ese filtro" : " todavía"}.</p>`;
     return `<div class="tabla-envoltura"><table class="tabla">
-      <thead><tr><th>Pedido</th><th>Cliente</th><th>Productos</th><th class="num">Total</th><th class="num">Abono 50%</th><th>Estado</th></tr></thead>
-      <tbody>${lista.map((p) => {
-        const t = totalPedido(p);
-        return `<tr>
-          <td data-t="Pedido"><b>${esc(p.ref)}</b><small>${fechaCorta(p.fecha)}</small></td>
-          <td data-t="Cliente">${esc(p.cliente)}<small>${esc(p.ciudad)}</small></td>
-          <td data-t="Productos">${p.items.map((i) => { const pr = prodPor(i.id); return `<div>${i.cant} × ${esc(pr ? pr.marca + " " + pr.nombre : "Producto")} <small>Talla ${esc(i.talla)}</small></div>`; }).join("")}</td>
-          <td data-t="Total" class="num">${pesos(t)}</td>
-          <td data-t="Abono" class="num">${pesos(abonoDe(t))}</td>
-          <td data-t="Estado">${editable
+      <thead><tr><th>Pedido</th><th>Cliente</th><th>Productos</th><th class="num">Total</th><th class="num">Pagado</th><th>Estado</th></tr></thead>
+      <tbody>${lista.map((p) => `<tr>
+          <td data-t="Pedido"><a href="#pedido-${esc(p.ref)}" data-ver-pedido="${esc(p.ref)}"><b>${esc(p.ref)}</b></a><small>${fechaCorta(p.creado)}</small></td>
+          <td data-t="Cliente">${esc(p.cliente_nombre)}<small>${esc(p.ciudad)}</small></td>
+          <td data-t="Productos">${p.items.map((i) => `<div>${i.cantidad} × ${esc(i.marca + " " + i.nombre)} <small>Talla ${esc(i.talla)} · ${esc(ESTADO_TALLA[i.estado] || i.estado)}</small></div>`).join("")}</td>
+          <td data-t="Total" class="num">${pesos(p.total)}<small>Abono ${pesos(p.abono)}</small></td>
+          <td data-t="Pagado" class="num">${pesos(p.pagado)}</td>
+          <td data-t="Estado">${editable && puede("pedidos:editar")
             ? `<select data-ref="${esc(p.ref)}" aria-label="Estado de ${esc(p.ref)}">${ESTADOS.map((e) => `<option value="${e.id}" ${e.id === p.estado ? "selected" : ""}>${esc(e.nombre)}</option>`).join("")}</select>`
             : etiqueta(p.estado)}</td>
-        </tr>`;
-      }).join("")}</tbody></table></div>`;
+        </tr>`).join("")}</tbody></table></div>`;
   }
 
   function vPedidos() {
-    const lista = filtroPedidos ? D.pedidos.filter((p) => p.estado === filtroPedidos) : D.pedidos;
+    const q = buscarPed.toLowerCase();
+    const lista = D.pedidos.filter((p) => (!filtroPedidos || p.estado === filtroPedidos) &&
+      (!q || `${p.ref} ${p.cliente_nombre} ${p.cliente_cedula} ${p.cliente_celular} ${p.ciudad}`.toLowerCase().includes(q)));
     const n = (id) => D.pedidos.filter((p) => p.estado === id).length;
-    return cabeza("Pedidos", "Cambia el estado de cada pedido a medida que avanza") +
-      `<div class="filtros-p">
+    return cabeza("Pedidos", "Llegan solos cuando un cliente confirma en la tienda", `<button class="btn btn--linea" id="recargar">Actualizar</button>`) +
+      `<div class="buscar-p"><input type="search" id="buscarPed" placeholder="Buscar por número, cliente, cédula, celular o ciudad" value="${esc(buscarPed)}" aria-label="Buscar pedido"></div>
+      <div class="filtros-p">
         <button data-f="" class="${!filtroPedidos ? "on" : ""}">Todos <span>${D.pedidos.length}</span></button>
         ${ESTADOS.map((e) => `<button data-f="${e.id}" class="${filtroPedidos === e.id ? "on" : ""}">${esc(e.nombre)} <span>${n(e.id)}</span></button>`).join("")}
       </div>
       <section class="caja">${tablaPedidos(lista, true)}</section>
-      <p class="pista">En la versión real, los pedidos llegan aquí solos cuando un cliente confirma en la tienda, y al cambiar el estado se le puede avisar por WhatsApp.</p>`;
+      <p class="pista">Toca el número del pedido para ver los datos del cliente, registrar pagos, la guía y las notas.</p>`;
   }
 
   function enlazarPedidos() {
-    $$(".filtros-p button").forEach((b) => b.addEventListener("click", () => { filtroPedidos = b.dataset.f; render(); }));
-    $$("select[data-ref]").forEach((s) => s.addEventListener("change", () => {
+    $("#recargar").addEventListener("click", () => recargar());
+    const b = $("#buscarPed");
+    b.addEventListener("input", () => {
+      buscarPed = b.value;
+      const pos = b.selectionStart;
+      dibujar("pedidos");
+      const n = $("#buscarPed"); n.focus(); n.setSelectionRange(pos, pos);
+    });
+    $$(".filtros-p button").forEach((x) => x.addEventListener("click", () => { filtroPedidos = x.dataset.f; dibujar("pedidos"); }));
+    $$("select[data-ref]").forEach((s) => s.addEventListener("change", async () => {
       const p = D.pedidos.find((x) => x.ref === s.dataset.ref);
-      p.estado = s.value;
-      salvar();
-      aviso(`${p.ref}: ${estadoPor(p.estado).nombre}`);
+      const antes = p.estado;
+      s.disabled = true;
+      try {
+        await api("pedidos/" + p.ref, "PATCH", { estado: s.value });
+        p.estado = s.value;
+        aviso(`${p.ref}: ${estadoPor(p.estado).nombre}`);
+      } catch (e) { s.value = antes; aviso(e.message); }
+      s.disabled = false;
     }));
+  }
+
+  function enlazarVerPedido() {
+    $$("[data-ver-pedido]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); abrirPedido(a.dataset.verPedido); }));
+  }
+
+  async function abrirPedido(ref) {
+    let p;
+    try { p = (await api("pedidos/" + ref)).pedido; } catch (e) { return aviso(e.message); }
+    const pagado = p.pagos.reduce((s, x) => s + x.valor, 0);
+    const cel = p.cliente_celular.replace(/\D/g, "");
+    const wa = `https://wa.me/${cel.length === 10 ? "57" + cel : cel}?text=${encodeURIComponent(`Hola ${p.cliente_nombre.split(" ")[0]}, te escribimos de ${C.nombre} sobre tu pedido ${p.ref}.`)}`;
+    const editar = puede("pedidos:editar");
+    const { modal, cerrar } = abrirModal(`<div class="modal__caja">
+      <div class="modal__cab"><h2>Pedido ${esc(p.ref)}</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
+      <p>${etiqueta(p.estado)} <small>· ${fechaHora(p.creado)}</small></p>
+      <div class="rejilla-2">
+        <div><b>${esc(p.cliente_nombre)}</b><br>Cédula ${esc(p.cliente_cedula)}<br>${esc(p.cliente_correo)}<br>
+          <a href="${wa}" target="_blank" rel="noopener">${esc(p.cliente_celular)} · WhatsApp</a></div>
+        <div>${esc(p.direccion)}<br>${esc(p.ciudad)}</div>
+      </div>
+      <div class="tabla-envoltura"><table class="tabla"><thead><tr><th>Producto</th><th>Talla</th><th class="num">Cant.</th><th class="num">Valor</th></tr></thead>
+        <tbody>${p.items.map((i) => `<tr><td data-t="Producto">${esc(i.marca + " " + i.nombre)}<small>${esc(ESTADO_TALLA[i.estado] || i.estado)}</small></td><td data-t="Talla">${esc(i.talla)}</td>
+          <td data-t="Cant." class="num">${i.cantidad}</td><td data-t="Valor" class="num">${pesos(i.precio * i.cantidad)}</td></tr>`).join("")}
+        <tr><td colspan="3">Envío</td><td class="num">${p.envio ? pesos(p.envio) : "Gratis"}</td></tr>
+        <tr><td colspan="3"><b>Total</b> · abono ${p.abono_porcentaje}% ${pesos(p.abono)}</td><td class="num"><b>${pesos(p.total)}</b></td></tr>
+        <tr><td colspan="3">Pagado</td><td class="num">${pesos(pagado)}</td></tr>
+        <tr><td colspan="3"><b>Saldo</b></td><td class="num"><b>${pesos(Math.max(0, p.total - pagado))}</b></td></tr></tbody></table></div>
+
+      <h3>Pagos recibidos</h3>
+      ${p.pagos.length ? `<ul class="tareas">${p.pagos.map((x) => `<li>${fechaCorta(x.fecha)} · ${esc(x.tipo)} · <b>${pesos(x.valor)}</b> ${x.medio ? "· " + esc(x.medio) : ""}</li>`).join("")}</ul>` : `<p class="vacio">Aún no hay pagos registrados.</p>`}
+      ${puede("finanzas") ? `<form id="formPago" class="rejilla-2" novalidate>
+        <div class="campo"><label for="pgTipo">Tipo</label><select id="pgTipo"><option value="abono">Abono</option><option value="saldo">Saldo</option><option value="otro">Otro</option></select></div>
+        <div class="campo"><label for="pgValor">Valor (COP)</label><input id="pgValor" inputmode="numeric" value="${pagado ? Math.max(0, p.total - pagado) : p.abono}"></div>
+        <div class="campo"><label for="pgMedio">Medio</label><select id="pgMedio">${[...C.mediosAbono, "Efectivo"].map((m) => `<option>${esc(m)}</option>`).join("")}</select></div>
+        <div class="campo"><label for="pgFecha">Fecha</label><input id="pgFecha" type="date" value="${hoy()}"></div>
+        <p class="error" id="errPago" hidden></p>
+        <button class="btn btn--negro" type="submit">Registrar pago</button>
+      </form>` : ""}
+
+      ${editar ? `<form id="formDatos" novalidate>
+        <h3>Despacho y notas</h3>
+        <div class="campo"><label for="pdGuia">Número de guía</label><input id="pdGuia" value="${esc(p.guia || "")}" placeholder="Interrapidísimo / Servientrega"></div>
+        <div class="campo"><label for="pdNotas">Notas internas (el cliente no las ve)</label><textarea id="pdNotas" rows="3" style="padding:10px 12px">${esc(p.notas)}</textarea></div>
+        <p class="error" id="errDatos" hidden></p>
+        <div class="modal__pie"><button class="btn btn--negro" type="submit">Guardar</button></div>
+      </form>` : ""}
+
+      <h3>Historial</h3>
+      <ul class="tareas">${p.historial.map((h) => `<li>${fechaHora(h.fecha)} · ${esc(estadoPor(h.estado).nombre)}${h.quien ? " · " + esc(h.quien) : " · Cliente en la tienda"}</li>`).join("")}</ul>
+    </div>`);
+
+    $("#formPago", modal)?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      enviando(e.target, "#errPago", async () => {
+        await api(`pedidos/${p.ref}/pagos`, "POST", { tipo: $("#pgTipo", modal).value, valor: numero($("#pgValor", modal).value), medio: $("#pgMedio", modal).value, fecha: $("#pgFecha", modal).value });
+        cerrar(); aviso("Pago registrado"); await recargar(); abrirPedido(p.ref);
+      });
+    });
+    $("#formDatos", modal)?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      enviando(e.target, "#errDatos", async () => {
+        await api("pedidos/" + p.ref, "PATCH", { guia: $("#pdGuia", modal).value, notas: $("#pdNotas", modal).value });
+        cerrar(); aviso("Pedido actualizado"); recargar();
+      });
+    });
   }
 
   /* ---------- Inventario ---------- */
@@ -257,19 +379,20 @@
   function vInventario() {
     const q = buscarInv.toLowerCase();
     const lista = D.productos.filter((p) => !q || `${p.nombre} ${p.marca} ${p.categoria}`.toLowerCase().includes(q));
-    return cabeza("Inventario", "Productos, precios, tallas y fotos", `<button class="btn btn--negro" id="nuevoProd">+ Agregar producto</button>`) +
+    const editar = puede("productos:editar");
+    return cabeza("Inventario", "Lo que guardes aquí se ve de inmediato en la tienda", editar ? `<button class="btn btn--negro" id="nuevoProd">+ Agregar producto</button>` : "") +
       `<div class="buscar-p"><input type="search" id="buscarInv" placeholder="Buscar por nombre, marca o categoría" value="${esc(buscarInv)}" aria-label="Buscar producto"></div>
       <div class="inv">${lista.map((p) => {
-        const uds = Object.values(p.stock).reduce((a, b) => a + b, 0);
-        return `<article class="inv__item">
+        const uds = p.tallas.reduce((a, t) => a + (t.e === "disponible" ? t.stock : 0), 0);
+        return `<article class="inv__item" ${p.publicado ? "" : 'style="opacity:.55"'}>
           <div class="inv__foto">${miniFoto(p)}</div>
-          <div class="inv__info"><small>${esc(p.marca)} · ${esc(p.categoria)}</small><b>${esc(p.nombre)}</b><span>${pesos(p.precio)}</span></div>
-          <div class="inv__tallas">${p.tallas.map((t) => `<span class="talla-p talla-p--${t.e}" title="${esc(t.e)}">${esc(t.t)}${p.stock[t.t] ? ` · ${p.stock[t.t]}` : ""}</span>`).join("")}</div>
+          <div class="inv__info"><small>${esc(p.marca)} · ${esc(p.categoria)}${p.publicado ? "" : " · OCULTO"}</small><b>${esc(p.nombre)}</b><span>${pesos(p.precio)}</span></div>
+          <div class="inv__tallas">${p.tallas.map((t) => `<span class="talla-p talla-p--${t.e}" title="${esc(ESTADO_TALLA[t.e])}">${esc(t.t)}${t.e === "disponible" ? ` · ${t.stock}` : ""}</span>`).join("")}</div>
           <div class="inv__uds"><b>${uds}</b><small>en Colombia</small></div>
-          <button class="btn btn--linea inv__edit" data-edit="${p.id}">Editar</button>
+          ${editar ? `<button class="btn btn--linea inv__edit" data-edit="${p.id}">Editar</button>` : ""}
         </article>`;
-      }).join("") || `<p class="vacio">No encontramos productos con esa búsqueda.</p>`}</div>
-      <p class="pista">Leyenda de tallas: <span class="talla-p talla-p--disponible">Entrega inmediata</span> <span class="talla-p talla-p--pronto">Llega pronto</span> <span class="talla-p talla-p--encargo">Por encargo</span></p>`;
+      }).join("") || `<p class="vacio">No encontramos productos.</p>`}</div>
+      <p class="pista">Leyenda de tallas: <span class="talla-p talla-p--disponible">Entrega inmediata · unidades</span> <span class="talla-p talla-p--pronto">Llega pronto</span> <span class="talla-p talla-p--encargo">Por encargo</span></p>`;
   }
 
   function enlazarInventario() {
@@ -277,261 +400,273 @@
     b.addEventListener("input", () => {
       buscarInv = b.value;
       const pos = b.selectionStart;
-      render();
-      const n = $("#buscarInv");
-      n.focus();
-      n.setSelectionRange(pos, pos);
+      dibujar("inventario");
+      const n = $("#buscarInv"); n.focus(); n.setSelectionRange(pos, pos);
     });
-    $("#nuevoProd").addEventListener("click", () => abrirFicha(null));
-    $$("[data-edit]").forEach((x) => x.addEventListener("click", () => abrirFicha(prodPor(x.dataset.edit))));
+    $("#nuevoProd")?.addEventListener("click", () => abrirFicha(null));
+    $$("[data-edit]").forEach((x) => x.addEventListener("click", () => abrirFicha(D.productos.find((p) => p.id === Number(x.dataset.edit)))));
   }
 
   function abrirFicha(p) {
     const nuevo = !p;
-    const d = p || { nombre: "", marca: "", categoria: "", genero: "mujer", precio: "", tallas: [], stock: {}, fotos: [] };
-    const tallasTxt = d.tallas.map((t) => `${t.t}:${t.e === "disponible" ? d.stock[t.t] || 1 : t.e}`).join(", ");
-    const modal = document.createElement("div");
-    modal.className = "modal";
-    modal.innerHTML = `<form class="modal__caja" novalidate>
+    const d = p || { nombre: "", marca: "", categoria: "", genero: "mujer", precio: "", descripcion: "", tallas: [], fotos: [], destacado: false, publicado: true };
+    const tallasTxt = d.tallas.map((t) => `${t.t}:${t.e === "disponible" ? t.stock : t.e}`).join(", ");
+    const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
       <div class="modal__cab"><h2>${nuevo ? "Agregar producto" : "Editar producto"}</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
-      <div class="fotos-p" id="fotosP">${(d.fotos || []).map((f) => `<img src="${esc(f)}" alt="">`).join("")}
-        <label class="fotos-p__mas"><input type="file" accept="image/*" multiple hidden id="subirFoto"><span>+ Fotos</span></label></div>
       <div class="rejilla-2">
         <div class="campo"><label for="pNombre">Nombre</label><input id="pNombre" value="${esc(d.nombre)}" required></div>
         <div class="campo"><label for="pMarca">Marca</label><input id="pMarca" list="listaMarcas" value="${esc(d.marca)}" required>
           <datalist id="listaMarcas">${C.marcas.map((m) => `<option value="${esc(m)}">`).join("")}</datalist></div>
-        <div class="campo"><label for="pCat">Categoría</label><input id="pCat" value="${esc(d.categoria)}" required></div>
+        <div class="campo"><label for="pCat">Categoría</label><input id="pCat" list="listaCats" value="${esc(d.categoria)}" required>
+          <datalist id="listaCats">${[...new Set(D.productos.map((x) => x.categoria))].map((c) => `<option value="${esc(c)}">`).join("")}</datalist></div>
         <div class="campo"><label for="pGen">Para</label><select id="pGen">${["mujer", "hombre", "unisex"].map((g) => `<option ${g === d.genero ? "selected" : ""}>${g}</option>`).join("")}</select></div>
         <div class="campo"><label for="pPrecio">Precio (COP)</label><input id="pPrecio" inputmode="numeric" value="${esc(d.precio)}" required></div>
         <div class="campo"><label for="pTallas">Tallas</label><input id="pTallas" value="${esc(tallasTxt)}" placeholder="S:2, M:1, L:encargo"></div>
       </div>
-      <p class="pista">Tallas: escribe la talla y cuántas unidades tienes en Colombia (S:2). Si no hay, escribe <b>encargo</b> o <b>pronto</b> (L:encargo).</p>
+      <p class="pista">Tallas: talla y unidades en Colombia (S:2). Si no hay, escribe <b>encargo</b> o <b>pronto</b> (L:encargo).</p>
+      <div class="campo"><label for="pFotos">Fotos (una dirección por línea)</label><textarea id="pFotos" rows="2" style="padding:10px 12px" placeholder="https://…">${esc(d.fotos.join("\n"))}</textarea></div>
+      <p class="pista">Subir fotos desde el celular se activa cuando se encienda R2 en Cloudflare. Por ahora pega la dirección de la foto.</p>
+      <label class="interr"><input type="checkbox" id="pDest" ${d.destacado ? "checked" : ""}><span>Destacado (aparece primero)</span></label>
+      <label class="interr"><input type="checkbox" id="pPub" ${d.publicado ? "checked" : ""}><span>Publicado en la tienda</span></label>
       <p class="error" id="errFicha" hidden></p>
       <div class="modal__pie">
-        ${nuevo ? "" : `<button type="button" class="btn btn--linea modal__borrar">Quitar del catálogo</button>`}
         <button class="btn btn--negro" type="submit">${nuevo ? "Publicar producto" : "Guardar cambios"}</button>
       </div>
-    </form>`;
-    document.body.appendChild(modal);
-    document.body.classList.add("sin-scroll");
-    const cerrar = () => { modal.remove(); document.body.classList.remove("sin-scroll"); };
-    let fotos = [...(d.fotos || [])];
-    $(".modal__x", modal).addEventListener("click", cerrar);
-    modal.addEventListener("click", (e) => { if (e.target === modal) cerrar(); });
+    </form>`);
     $("#pNombre", modal).focus();
-
-    $("#subirFoto", modal).addEventListener("change", (e) => {
-      [...e.target.files].slice(0, 6).forEach((file) => reducirFoto(file, (url) => {
-        fotos.push(url);
-        const img = document.createElement("img");
-        img.src = url;
-        img.alt = "";
-        $("#fotosP", modal).insertBefore(img, $(".fotos-p__mas", modal));
-      }));
-    });
-
-    $(".modal__borrar", modal)?.addEventListener("click", () => {
-      D.productos = D.productos.filter((x) => x.id !== p.id);
-      salvar(); cerrar(); render(); aviso("Producto quitado del catálogo de prueba");
-    });
 
     $("form", modal).addEventListener("submit", (e) => {
       e.preventDefault();
-      const val = (id) => $(id, modal).value.trim();
-      const precio = Number(val("#pPrecio").replace(/\D/g, ""));
-      const err = $("#errFicha", modal);
-      const tallas = [], stock = {};
-      val("#pTallas").split(",").map((x) => x.trim()).filter(Boolean).forEach((x) => {
-        const [t, v = "1"] = x.split(":").map((y) => y.trim());
-        const n = Number(v);
-        if (!Number.isNaN(n) && n > 0) { tallas.push({ t, e: "disponible" }); stock[t] = n; }
-        else { tallas.push({ t, e: /pronto/i.test(v) ? "pronto" : "encargo" }); stock[t] = 0; }
+      enviando(e.target, "#errFicha", async () => {
+        const val = (id) => $(id, modal).value.trim();
+        const tallas = val("#pTallas").split(",").map((x) => x.trim()).filter(Boolean).map((x) => {
+          const [t, v = "1"] = x.split(":").map((y) => y.trim());
+          const n = Number(v);
+          if (!Number.isNaN(n) && n > 0) return { t, e: "disponible", stock: n };
+          return { t, e: /pronto/i.test(v) ? "pronto" : "encargo", stock: 0 };
+        });
+        const datos = {
+          nombre: val("#pNombre"), marca: val("#pMarca"), categoria: val("#pCat"), genero: $("#pGen", modal).value,
+          precio: numero(val("#pPrecio")), descripcion: d.descripcion || "", tallas,
+          fotos: val("#pFotos").split(/\s+/).filter(Boolean),
+          destacado: $("#pDest", modal).checked, publicado: $("#pPub", modal).checked,
+        };
+        if (!datos.nombre || !datos.marca || !datos.categoria) throw new Error("Completa nombre, marca y categoría.");
+        if (!datos.precio) throw new Error("Escribe el precio.");
+        if (!tallas.length) throw new Error("Escribe al menos una talla (por ejemplo Única:1).");
+        await api(nuevo ? "productos" : "productos/" + p.id, nuevo ? "POST" : "PUT", datos);
+        cerrar();
+        aviso(nuevo ? "Producto publicado" : "Cambios guardados");
+        recargar();
       });
-      let msg = "";
-      if (!val("#pNombre") || !val("#pMarca") || !val("#pCat")) msg = "Completa nombre, marca y categoría.";
-      else if (!precio) msg = "Escribe el precio.";
-      else if (!tallas.length) msg = "Escribe al menos una talla (por ejemplo Única:1).";
-      err.hidden = !msg; err.textContent = msg;
-      if (msg) return;
-      const datos = { nombre: val("#pNombre"), marca: val("#pMarca"), categoria: val("#pCat"), genero: $("#pGen", modal).value, precio, tallas, stock, fotos };
-      if (nuevo) D.productos.unshift({ id: Math.max(0, ...D.productos.map((x) => x.id)) + 1, destacado: false, ...datos });
-      else Object.assign(p, datos);
-      try { salvar(); } catch (x) {}
-      cerrar(); render();
-      aviso(nuevo ? "Producto agregado (solo en la prueba)" : "Cambios guardados (solo en la prueba)");
     });
-  }
-
-  // Reduce la foto antes de mostrarla, para que el navegador no se llene.
-  function reducirFoto(file, listo) {
-    const r = new FileReader();
-    r.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const max = 900, k = Math.min(1, max / Math.max(img.width, img.height));
-        const c = document.createElement("canvas");
-        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        listo(c.toDataURL("image/jpeg", 0.8));
-      };
-      img.src = r.result;
-    };
-    r.readAsDataURL(file);
-  }
-
-  /* ---------- Portada y campañas ---------- */
-  function vPortada() {
-    const videos = [
-      ...C.hero.map((h, i) => ({ nombre: `Portada · video ${i + 1}`, img: h.imagen })),
-      { nombre: "Sección Mujer", img: C.videos?.mujer?.imagen },
-      { nombre: "Sección Hombre", img: C.videos?.hombre?.imagen },
-    ];
-    return cabeza("Portada y campañas", "Cambia los videos de inicio y los banners de temporada") +
-      `<section class="caja"><div class="caja__cab"><h2>Videos</h2></div>
-        <div class="vids">${videos.map((v) => `<div class="vid"><div class="vid__img">${v.img ? `<img src="${esc(v.img)}" alt="" loading="lazy">` : ""}</div>
-          <b>${esc(v.nombre)}</b><button class="btn btn--linea" data-demo="Aquí eliges el video nuevo desde tu celular">Cambiar video</button></div>`).join("")}
-          <div class="vid vid--fijo"><div class="vid__img">${C.videos?.presentacion?.imagen ? `<img src="${esc(C.videos.presentacion.imagen)}" alt="" loading="lazy">` : ""}</div>
-          <b>Quién está detrás</b><small>Video fijo</small></div>
-        </div></section>
-      <section class="caja"><div class="caja__cab"><h2>Banners de campaña</h2><span class="pista" style="margin:0">Edita los textos y mira cómo queda</span></div>
-        <div class="camps">${D.campanas.map((c, i) => `<div class="camp">
-          <div class="camp__ver" style="background-image:url('${esc(c.imagen)}')">
-            <div class="camp__txt"><small>${esc(c.marca)}</small><em>${esc(c.cursiva)}</em><span>${esc(c.titulo)}</span></div></div>
-          <div class="camp__form">
-            <div class="campo"><label>Marca o sección</label><input data-c="${i}" data-k="marca" value="${esc(c.marca)}"></div>
-            <div class="campo"><label>Palabra en cursiva</label><input data-c="${i}" data-k="cursiva" value="${esc(c.cursiva)}"></div>
-            <div class="campo"><label>Subtítulo</label><input data-c="${i}" data-k="titulo" value="${esc(c.titulo)}"></div>
-            <label class="btn btn--linea camp__foto">Cambiar foto<input type="file" accept="image/*" hidden data-foto="${i}"></label>
-          </div></div>`).join("")}</div>
-      </section>`;
-  }
-
-  function enlazarPortada() {
-    $$("[data-demo]").forEach((b) => b.addEventListener("click", () => aviso(b.dataset.demo + " (disponible en la versión real)")));
-    $$("[data-c]").forEach((inp) => inp.addEventListener("input", () => {
-      const c = D.campanas[inp.dataset.c];
-      c[inp.dataset.k] = inp.value;
-      const t = inp.closest(".camp").querySelector(".camp__txt");
-      t.innerHTML = `<small>${esc(c.marca)}</small><em>${esc(c.cursiva)}</em><span>${esc(c.titulo)}</span>`;
-      salvar();
-    }));
-    $$("[data-foto]").forEach((inp) => inp.addEventListener("change", () => {
-      const f = inp.files[0];
-      if (!f) return;
-      reducirFoto(f, (url) => {
-        D.campanas[inp.dataset.foto].imagen = url;
-        inp.closest(".camp").querySelector(".camp__ver").style.backgroundImage = `url('${url}')`;
-        try { salvar(); } catch (e) {}
-      });
-    }));
   }
 
   /* ---------- Finanzas ---------- */
   function vFinanzas() {
-    const conAbono = D.pedidos.filter((p) => p.estado !== "pendiente");
-    const ventas = conAbono.reduce((s, p) => s + totalPedido(p), 0);
-    const cobrado = conAbono.reduce((s, p) => s + (["listo", "entregado"].includes(p.estado) ? totalPedido(p) : abonoDe(totalPedido(p))), 0);
-    const porCobrar = ventas - cobrado;
-    const gastos = D.gastos.reduce((s, g) => s + g.valor, 0);
+    const f = D.finanzas;
+    const [a, m] = f.mes.split("-").map(Number);
+    const nombreMes = new Date(a, m - 1, 15).toLocaleDateString("es-CO", { month: "long", year: "numeric" });
     const kpi = (t, v, n, cls = "") => `<div class="kpi ${cls}"><span>${t}</span><b>${v}</b>${n ? `<small>${n}</small>` : ""}</div>`;
     const movs = [
-      ...conAbono.map((p) => ({ fecha: p.fecha, concepto: `${["listo", "entregado"].includes(p.estado) ? "Pago total" : "Abono"} ${p.ref}`, valor: ["listo", "entregado"].includes(p.estado) ? totalPedido(p) : abonoDe(totalPedido(p)) })),
-      ...D.gastos.map((g) => ({ ...g, valor: -g.valor })),
-    ].sort((a, b) => b.fecha.localeCompare(a.fecha));
-    return cabeza("Finanzas", "Diciembre 2026 · cifras de ejemplo", `<button class="btn btn--negro" id="nuevoGasto">+ Registrar gasto</button>`) +
+      ...f.pagos.map((x) => ({ fecha: x.fecha, concepto: `${x.tipo === "abono" ? "Abono" : x.tipo === "saldo" ? "Saldo" : "Pago"} ${x.ref}${x.medio ? " · " + x.medio : ""}`, valor: x.valor })),
+      ...f.gastos.map((g) => ({ fecha: g.fecha, concepto: g.concepto + (g.ref ? ` (${g.ref})` : ""), valor: -g.valor, id: g.id })),
+    ].sort((x, y) => y.fecha.localeCompare(x.fecha));
+    return cabeza("Finanzas", `<input type="month" id="mes" value="${f.mes}" aria-label="Mes" style="min-height:36px"> · ${esc(nombreMes)}`, `<button class="btn btn--negro" id="nuevoGasto">+ Registrar gasto</button>`) +
       `<div class="kpis">
-        ${kpi("Ventas del mes", pesos(ventas), "Pedidos con abono")}
-        ${kpi("Dinero recibido", pesos(cobrado), "Abonos y saldos pagados")}
-        ${kpi("Saldos por cobrar", pesos(porCobrar), "Antes de despachar")}
-        ${kpi("Gastos", pesos(gastos), "Compras USA y envíos")}
-        ${kpi("Utilidad estimada", pesos(ventas - gastos), "Ventas menos gastos", "kpi--oro")}
+        ${kpi("Ventas del mes", pesos(f.ventas.total), `${f.ventas.n} pedidos con abono`)}
+        ${kpi("Dinero recibido", pesos(f.recibido), "Pagos registrados en el mes")}
+        ${kpi("Gastos", pesos(f.gastado), "Registrados en el mes")}
+        ${kpi("Recibido menos gastos", pesos(f.recibido - f.gastado), "Caja del mes", "kpi--oro")}
+        ${kpi("Saldos por cobrar", pesos(f.porCobrar), "Todos los pedidos activos")}
       </div>
       <section class="caja"><div class="caja__cab"><h2>Movimientos</h2></div>
-        <div class="tabla-envoltura"><table class="tabla tabla--movs"><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Valor</th></tr></thead>
-        <tbody>${movs.map((m) => `<tr><td data-t="Fecha">${fechaCorta(m.fecha)}</td><td data-t="Concepto">${esc(m.concepto)}</td>
-          <td data-t="Valor" class="num ${m.valor < 0 ? "neg" : "pos"}">${m.valor < 0 ? "−" : "+"}${pesos(Math.abs(m.valor))}</td></tr>`).join("")}</tbody></table></div>
+        ${movs.length ? `<div class="tabla-envoltura"><table class="tabla tabla--movs"><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Valor</th><th></th></tr></thead>
+        <tbody>${movs.map((x) => `<tr><td data-t="Fecha">${fechaCorta(x.fecha)}</td><td data-t="Concepto">${esc(x.concepto)}</td>
+          <td data-t="Valor" class="num ${x.valor < 0 ? "neg" : "pos"}">${x.valor < 0 ? "−" : "+"}${pesos(Math.abs(x.valor))}</td>
+          <td>${x.id ? `<button class="btn btn--linea" data-borrar-gasto="${x.id}" aria-label="Borrar gasto">Borrar</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+          : `<p class="vacio">No hay movimientos en este mes.</p>`}
       </section>
-      <p class="pista">Aquí también pasarán los datos de su archivo de finanzas actual cuando hagamos la migración.</p>`;
+      <p class="pista">Los abonos y saldos se registran desde cada pedido (toca el número del pedido).</p>`;
   }
 
   function enlazarFinanzas() {
+    $("#mes").addEventListener("change", (e) => { if (e.target.value) { D.mes = e.target.value; recargar(); } });
+    $$("[data-borrar-gasto]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("¿Borrar este gasto?")) return;
+      try { await api("gastos/" + b.dataset.borrarGasto, "DELETE"); aviso("Gasto borrado"); recargar(); } catch (e) { aviso(e.message); }
+    }));
     $("#nuevoGasto").addEventListener("click", () => {
-      const concepto = prompt("¿En qué se gastó? (por ejemplo: Compra en Macy's)");
-      if (!concepto) return;
-      const valor = Number((prompt("¿Cuánto? (en pesos)") || "").replace(/\D/g, ""));
-      if (!valor) return;
-      D.gastos.unshift({ fecha: new Date().toISOString().slice(0, 10), concepto, valor });
-      salvar(); render(); aviso("Gasto registrado (solo en la prueba)");
+      const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
+        <div class="modal__cab"><h2>Registrar gasto</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
+        <div class="campo"><label for="gConcepto">¿En qué se gastó?</label><input id="gConcepto" placeholder="Compra en Macy's, casillero, guías…" required></div>
+        <div class="rejilla-2">
+          <div class="campo"><label for="gValor">Valor (COP)</label><input id="gValor" inputmode="numeric" required></div>
+          <div class="campo"><label for="gFecha">Fecha</label><input id="gFecha" type="date" value="${hoy()}"></div>
+          <div class="campo"><label for="gRef">Pedido (opcional)</label><input id="gRef" placeholder="SR-2026-12345"></div>
+        </div>
+        <p class="error" id="errGasto" hidden></p>
+        <div class="modal__pie"><button class="btn btn--negro" type="submit">Guardar gasto</button></div>
+      </form>`);
+      $("#gConcepto", modal).focus();
+      $("form", modal).addEventListener("submit", (e) => {
+        e.preventDefault();
+        enviando(e.target, "#errGasto", async () => {
+          const ref = $("#gRef", modal).value.trim().toUpperCase();
+          await api("gastos", "POST", { concepto: $("#gConcepto", modal).value, valor: numero($("#gValor", modal).value), fecha: $("#gFecha", modal).value, ref: ref || undefined });
+          cerrar(); aviso("Gasto registrado"); recargar();
+        });
+      });
     });
   }
 
   /* ---------- Equipo y roles ---------- */
+  const claveTemporal = () => {
+    const l = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    return [...crypto.getRandomValues(new Uint8Array(12))].map((n) => l[n % l.length]).join("");
+  };
+  function mostrarClave(nombre, usuario, clave) {
+    abrirModal(`<div class="modal__caja">
+      <div class="modal__cab"><h2>Datos de ingreso</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
+      <p>Envíale esto a <b>${esc(nombre)}</b>. Al entrar, el panel le pedirá crear su propia contraseña.</p>
+      <p>Panel: <b>${esc(location.origin)}/panel.html</b><br>Usuario: <b>${esc(usuario)}</b><br>Contraseña temporal: <b style="font-family:monospace;font-size:18px">${esc(clave)}</b></p>
+      <p class="pista">Esta contraseña no se vuelve a mostrar.</p>
+    </div>`);
+  }
+
   function vEquipo() {
-    const sec = Object.keys(SECCIONES);
     return cabeza("Equipo y roles", "Quién entra al panel y qué puede ver", `<button class="btn btn--negro" id="invitar">+ Agregar persona</button>`) +
       `<section class="caja"><div class="tabla-envoltura"><table class="tabla">
-        <thead><tr><th>Persona</th><th>Usuario</th><th>Rol</th><th>Acceso</th></tr></thead>
-        <tbody>${D.equipo.map((u, i) => `<tr><td data-t="Persona"><b>${esc(u.nombre)}</b></td><td data-t="Usuario">${esc(u.usuario)}</td>
-          <td data-t="Rol"><select data-rol="${i}" ${u.usuario === "jefe" ? "disabled" : ""} aria-label="Rol de ${esc(u.nombre)}">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${k === u.rol ? "selected" : ""}>${r.nombre}</option>`).join("")}</select></td>
-          <td data-t="Acceso"><label class="interr"><input type="checkbox" data-activo="${i}" ${u.activo ? "checked" : ""} ${u.usuario === "jefe" ? "disabled" : ""}><span>${u.activo ? "Activo" : "Sin acceso"}</span></label></td></tr>`).join("")}</tbody>
+        <thead><tr><th>Persona</th><th>Usuario</th><th>Rol</th><th>Acceso</th><th></th></tr></thead>
+        <tbody>${D.equipo.map((u) => {
+          const yo = u.id === sesion.usuario.id;
+          return `<tr><td data-t="Persona"><b>${esc(u.nombre)}</b>${u.debe_cambiar ? "<small>Aún no crea su contraseña</small>" : ""}</td><td data-t="Usuario">${esc(u.usuario)}</td>
+          <td data-t="Rol"><select data-rol="${u.id}" ${yo ? "disabled" : ""} aria-label="Rol de ${esc(u.nombre)}">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${k === u.rol ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+          <td data-t="Acceso"><label class="interr"><input type="checkbox" data-activo="${u.id}" ${u.activo ? "checked" : ""} ${yo ? "disabled" : ""}><span>${u.activo ? "Activo" : "Sin acceso"}</span></label></td>
+          <td>${yo ? "" : `<button class="btn btn--linea" data-reset="${u.id}">Nueva contraseña</button>`}</td></tr>`;
+        }).join("")}</tbody>
       </table></div></section>
       <section class="caja"><div class="caja__cab"><h2>Qué ve cada rol</h2></div>
-        <div class="tabla-envoltura"><table class="tabla tabla--roles"><thead><tr><th>Sección</th>${Object.values(ROLES).map((r) => `<th>${r.nombre}</th>`).join("")}</tr></thead>
-        <tbody>${sec.map((s) => `<tr><td>${SECCIONES[s].nombre}</td>${Object.values(ROLES).map((r) => `<td>${r.secciones.includes(s) ? '<span class="si">✓</span>' : '<span class="no">—</span>'}</td>`).join("")}</tr>`).join("")}</tbody>
-        </table></div></section>
-      <p class="pista">Prueba: cierra sesión y entra con el usuario de ventas. Verás que no aparecen Finanzas, Portada ni Equipo.</p>`;
+        <ul class="tareas">${Object.entries(ROLES).map(([k, r]) => `<li><b>${r}:</b> ${QUE_VE[k]}</li>`).join("")}</ul></section>`;
   }
 
   function enlazarEquipo() {
-    $$("[data-rol]").forEach((s) => s.addEventListener("change", () => { D.equipo[s.dataset.rol].rol = s.value; salvar(); aviso("Rol actualizado (solo en la prueba)"); }));
-    $$("[data-activo]").forEach((c) => c.addEventListener("change", () => { D.equipo[c.dataset.activo].activo = c.checked; salvar(); render(); }));
+    const persona = (id) => D.equipo.find((u) => u.id === Number(id));
+    const cambiar = async (id, datos, msg) => {
+      try { D.equipo = (await api("equipo/" + id, "PATCH", datos)).equipo; aviso(msg); } catch (e) { aviso(e.message); }
+      dibujar("equipo");
+    };
+    $$("[data-rol]").forEach((s) => s.addEventListener("change", () => cambiar(s.dataset.rol, { rol: s.value }, "Rol actualizado")));
+    $$("[data-activo]").forEach((c) => c.addEventListener("change", () => cambiar(c.dataset.activo, { activo: c.checked }, c.checked ? "Acceso activado" : "Acceso quitado")));
+    $$("[data-reset]").forEach((b) => b.addEventListener("click", async () => {
+      const u = persona(b.dataset.reset);
+      if (!confirm(`¿Crear una contraseña temporal nueva para ${u.nombre}? La actual dejará de servir.`)) return;
+      const clave = claveTemporal();
+      try { D.equipo = (await api("equipo/" + u.id, "PATCH", { clave })).equipo; dibujar("equipo"); mostrarClave(u.nombre, u.usuario, clave); } catch (e) { aviso(e.message); }
+    }));
     $("#invitar").addEventListener("click", () => {
-      const nombre = prompt("Nombre de la persona");
-      if (!nombre) return;
-      const usuario = nombre.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "").slice(0, 12) || "nuevo";
-      D.equipo.push({ nombre, usuario, rol: "vendedor", activo: true });
-      salvar(); render();
-      aviso("Persona agregada. En la versión real le llega un enlace para crear su contraseña.");
+      const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
+        <div class="modal__cab"><h2>Agregar persona</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
+        <div class="rejilla-2">
+          <div class="campo"><label for="eNombre">Nombre</label><input id="eNombre" required></div>
+          <div class="campo"><label for="eUsuario">Usuario (sin espacios)</label><input id="eUsuario" autocapitalize="none" spellcheck="false" required></div>
+          <div class="campo"><label for="eRol">Rol</label><select id="eRol">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${k === "vendedor" ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+        </div>
+        <p class="error" id="errPersona" hidden></p>
+        <div class="modal__pie"><button class="btn btn--negro" type="submit">Crear acceso</button></div>
+      </form>`);
+      const nom = $("#eNombre", modal), usu = $("#eUsuario", modal);
+      nom.focus();
+      nom.addEventListener("input", () => { if (!usu.dataset.tocado) usu.value = nom.value.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "").slice(0, 20); });
+      usu.addEventListener("input", () => { usu.dataset.tocado = "1"; });
+      $("form", modal).addEventListener("submit", (e) => {
+        e.preventDefault();
+        enviando(e.target, "#errPersona", async () => {
+          const clave = claveTemporal();
+          const datos = { nombre: nom.value.trim(), usuario: usu.value.trim().toLowerCase(), rol: $("#eRol", modal).value, clave };
+          D.equipo = (await api("equipo", "POST", datos)).equipo;
+          cerrar(); dibujar("equipo"); mostrarClave(datos.nombre, datos.usuario, clave);
+        });
+      });
     });
   }
 
   /* ---------- Enrutador ---------- */
   const VISTAS = {
-    resumen: [vResumen, () => {}], pedidos: [vPedidos, enlazarPedidos], inventario: [vInventario, enlazarInventario],
-    portada: [vPortada, enlazarPortada], finanzas: [vFinanzas, enlazarFinanzas], equipo: [vEquipo, enlazarEquipo],
+    resumen: [vResumen, enlazarVerPedido], pedidos: [vPedidos, () => { enlazarPedidos(); enlazarVerPedido(); }],
+    inventario: [vInventario, enlazarInventario], finanzas: [vFinanzas, enlazarFinanzas], equipo: [vEquipo, enlazarEquipo],
   };
+  let cambiandoClave = false;
+  let pidiendo = 0;
+
+  function seccionActual() {
+    const s = location.hash.slice(1);
+    return secciones().includes(s) ? s : secciones()[0];
+  }
+
+  // Trae del servidor lo que necesita la sección y vuelve a dibujar
+  async function recargar() {
+    const s = seccionActual();
+    const turno = ++pidiendo;
+    const lista = [...NECESITA[s], ...(s === "resumen" && puede("pedidos") ? ["pedidos"] : [])];
+    try {
+      await Promise.all(lista.map((k) => CARGAS[k]()));
+      if (turno === pidiendo) dibujar(s);
+    } catch (e) {
+      if (turno !== pidiendo || !sesion) return;
+      app.innerHTML = marco(s, falloCarga(SECCIONES[s].nombre, e));
+      enlazarMarco();
+      $("#reintentar").addEventListener("click", recargar);
+    }
+  }
+
+  function enlazarMarco() {
+    $("#salir").addEventListener("click", salir);
+  }
+
+  function dibujar(s) {
+    const [vista, enlazar] = VISTAS[s];
+    const y = window.scrollY;
+    const mismo = dibujar.ultima === s;
+    app.innerHTML = marco(s, vista());
+    dibujar.ultima = s;
+    document.title = `${SECCIONES[s].nombre} · Panel`;
+    enlazar();
+    enlazarMarco();
+    window.scrollTo(0, mismo ? y : 0);
+    $(".pnl__nav .on")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }
 
   function render() {
-    if (!sesion || !ROLES[sesion.rol]) {
+    if (!sesion) {
       app.innerHTML = vLogin();
       document.title = `Panel · ${C.nombre}`;
       enlazarLogin();
       return;
     }
-    const permitidas = ROLES[sesion.rol].secciones;
-    let s = location.hash.slice(1);
-    if (!permitidas.includes(s)) s = permitidas[0];
-    const [vista, enlazar] = VISTAS[s];
-    const y = window.scrollY;
-    const mismo = render.ultima === s;
-    app.innerHTML = marco(s, vista());
-    render.ultima = s;
-    document.title = `${SECCIONES[s].nombre} · Panel`;
-    enlazar();
-    $("#salir").addEventListener("click", () => {
-      sesion = null;
-      try { sessionStorage.removeItem("sr_panel_sesion"); } catch (e) {}
-      history.replaceState(null, "", location.pathname);
-      render();
-    });
-    $("#reiniciar").addEventListener("click", () => {
-      if (!confirm("¿Volver a los datos de ejemplo originales?")) return;
-      D = datosIniciales(); salvar(); render(); aviso("Datos de ejemplo restablecidos");
-    });
-    window.scrollTo(0, mismo ? y : 0);
-    $(".pnl__nav .on")?.scrollIntoView({ block: "nearest", inline: "center" });
+    if (location.hash === "#clave") cambiandoClave = true;
+    if (sesion.usuario.debeCambiar || cambiandoClave) {
+      app.innerHTML = vCambiarClave(sesion.usuario.debeCambiar);
+      document.title = "Contraseña · Panel";
+      enlazarCambiarClave();
+      return;
+    }
+    const s = seccionActual();
+    const hay = NECESITA[s].every((k) => (k === "productos" ? D.productos : D[k])) && (s !== "resumen" || !puede("pedidos") || D.pedidos);
+    if (hay) dibujar(s);
+    else { app.innerHTML = marco(s, cargando(SECCIONES[s].nombre)); enlazarMarco(); }
+    recargar();
   }
 
-  window.addEventListener("hashchange", render);
-  render();
+  window.addEventListener("hashchange", () => {
+    cambiandoClave = location.hash === "#clave";
+    render();
+  });
+
+  // ¿Ya hay una sesión abierta?
+  app.innerHTML = `<main class="login"><p class="login__sub">Cargando…</p></main>`;
+  fetch("/api/panel/yo", { credentials: "same-origin" })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((yo) => { sesion = yo; render(); });
 })();

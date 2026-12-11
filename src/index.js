@@ -6,10 +6,12 @@
    Todo lo demás son los archivos de la tienda (HTML, CSS, JS, fotos, videos).
    ========================================================= */
 
-// TEMPORAL: tienda.js va dentro del servidor porque desde el entorno de Claude no se pueden
+// TEMPORAL: tienda.js y panel.js van dentro del servidor porque desde el entorno de Claude no se pueden
 // subir archivos estáticos nuevos. Cuando se publique desde GitHub o un computador, quitar esto,
 // la regla "Text" de wrangler.jsonc y la línea js/tienda.js de .assetsignore.
 import tiendaJs from "../js/tienda.js";
+import panelJs from "../js/panel.js";
+const ARCHIVOS_JS = { "/js/tienda.js": tiendaJs, "/js/panel.js": panelJs };
 
 const DIA = 24 * 60 * 60 * 1000;
 const SESION_DIAS = 7;
@@ -31,8 +33,8 @@ const PERMISOS = {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/js/tienda.js") {
-      return new Response(tiendaJs, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
+    if (ARCHIVOS_JS[url.pathname]) {
+      return new Response(ARCHIVOS_JS[url.pathname], { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
     }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try {

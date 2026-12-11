@@ -13,3 +13,4 @@ package-lock.json
 .wrangler
 .gitignore
 js/tienda.js
+js/panel.js

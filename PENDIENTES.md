@@ -22,9 +22,11 @@
 - ✅ La tienda lee el catálogo de la base y guarda los pedidos en ella.
 - ✅ Usuario dueño `jefe` creado (contraseña temporal, se cambia al entrar).
 - ✅ Servidor publicado en srselectshop.com (11-dic-2026): los pedidos ya se guardan en la base.
-- Conectar Cloudflare con GitHub (Workers Builds) para publicar sola al subir cambios; luego quitar el arreglo TEMPORAL de tienda.js dentro del servidor (ver src/index.js).
-- Conectar panel.html a la API (hoy sigue en modo de prueba).
-- Activar R2 en el panel de Cloudflare para subir fotos y videos.
+- Conectar Cloudflare con GitHub (Workers Builds) para publicar sola al subir cambios; luego quitar el arreglo TEMPORAL de tienda.js y panel.js dentro del servidor (ver src/index.js).
+- ✅ Panel conectado a la base (pedidos, pagos, guía, notas, inventario, finanzas, equipo, cambio de contraseña).
+- Activar R2 en el panel de Cloudflare para subir fotos y videos desde el panel.
+- Sección Portada y campañas en el panel (necesita R2).
+- Avisar por correo/WhatsApp al equipo cuando entra un pedido nuevo.
 - Descontar stock al confirmar abono de productos de entrega inmediata.
 - Protección anti-spam en pedidos (Cloudflare Turnstile).
 - Panel real: pedidos que llegan solos, inventario y fotos que se publican en la tienda, cambiar videos y banners.

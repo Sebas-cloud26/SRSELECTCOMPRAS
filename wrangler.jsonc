@@ -11,10 +11,10 @@
     "directory": ".",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/api/*", "/js/tienda.js"]
+    "run_worker_first": ["/api/*", "/js/tienda.js", "/js/panel.js"]
   },
   // TEMPORAL: ver nota al inicio de src/index.js
-  "rules": [{ "type": "Text", "globs": ["**/js/tienda.js"], "fallthrough": true }],
+  "rules": [{ "type": "Text", "globs": ["**/js/tienda.js", "**/js/panel.js"], "fallthrough": true }],
   "d1_databases": [
     {
       "binding": "DB",
