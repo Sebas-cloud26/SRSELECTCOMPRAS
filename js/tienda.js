@@ -68,7 +68,7 @@
   let carrito = leer("sr_carrito", []);
   const totalUnidades = () => carrito.reduce((s, i) => s + i.cant, 0);
   const subtotal = () => carrito.reduce((s, i) => s + (porId(i.id)?.precio || 0) * i.cant, 0);
-  const costoEnvio = (sub) => (C.envioGratisDesde && sub >= C.envioGratisDesde ? 0 : C.envio);
+  const costoEnvio = (sub) => (C.envioGratisDesde && sub > C.envioGratisDesde ? 0 : C.envio);
 
   function agregar(id, talla, estado, cant) {
     const item = carrito.find((i) => i.id === id && i.talla === talla);
@@ -307,7 +307,7 @@
       <section class="confianza" aria-label="Por qué comprar con nosotros"><ul>
         <li>${ICONOS.check}<span>Productos 100% originales</span></li>
         <li>${ICONOS.avion}<span>Encargos USA en ${esc(C.diasEncargo)}</span></li>
-        <li>${ICONOS.caja}<span>Envíos a toda Colombia</span></li>
+        <li>${ICONOS.caja}<span>${C.envioGratisDesde ? "Envío gratis sobre " + pesos(C.envioGratisDesde) : "Envíos a toda Colombia"}</span></li>
       </ul></section>
       <section class="marcas" aria-label="Marcas"><div class="marcas__pista">${pista}</div></section>
       ${campanas}
@@ -634,7 +634,7 @@
       <ul>
         <li><b>Las compras se realizan por ciclos:</b> te informamos las fechas de apertura y cierre de cada ciclo para recibir pedidos antes de comprar en Estados Unidos.</li>
         <li>Una vez se despacha tu pedido desde Estados Unidos, la entrega en Colombia toma aproximadamente ${esc(C.diasEncargo)}.</li>
-        <li>Hacemos envíos nacionales a todo el país a través de ${esc(C.transportadoras.join(" o "))}. El costo del envío lo asume el cliente.</li>
+        <li>Hacemos envíos nacionales a todo el país a través de ${esc(C.transportadoras.join(" o "))}. El envío cuesta ${pesos(C.envio)}${C.envioGratisDesde ? " y es <b>gratis en compras superiores a " + pesos(C.envioGratisDesde) + "</b>" : ""}.</li>
         <li>Cuando tu pedido esté en camino dentro de Colombia, te compartimos el número de guía para que lo rastrees en tiempo real.</li>
         <li>Los tiempos son estimados y pueden variar por temporada alta, procesos aduaneros o disponibilidad del transportador.</li>
       </ul>

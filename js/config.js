@@ -11,7 +11,7 @@ window.SR_CONFIG = {
 
   abonoPorcentaje: 50,               // % de los productos que se paga para separar
   envio: 15000,                      // envío nacional fijo (COP)
-  envioGratisDesde: null,            // ej: 1000000 → envío gratis desde $1.000.000. null = no aplica
+  envioGratisDesde: 500000,          // envío gratis en compras SUPERIORES a este valor (COP). null = no aplica
   diasEncargo: "15 a 20 días hábiles",
   maxUnidades: 10,
   // Medios de pago (abono y saldo)
@@ -49,7 +49,7 @@ window.SR_CONFIG = {
   // Mensajes de la barra superior
   anuncios: [
     "Encargos desde USA: sepáralos con solo el 50%",
-    "Envíos a toda Colombia",
+    "Envío gratis en compras superiores a $500.000",
     "Productos 100% originales",
   ],
 
