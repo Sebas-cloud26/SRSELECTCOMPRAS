@@ -19,18 +19,18 @@ const GENEROS = ["mujer", "hombre", "unisex"];
 
 // Qué puede hacer cada rol en el servidor (el panel solo muestra; aquí se hace cumplir)
 const PERMISOS = {
-  dueno: ["pedidos", "pedidos:editar", "productos", "productos:editar", "finanzas", "equipo"],
+  dueno: ["pedidos", "pedidos:editar", "productos", "productos:editar", "finanzas", "equipo", "portada"],
   vendedor: ["pedidos", "pedidos:editar", "productos", "productos:editar"],
   bodega: ["productos", "productos:editar"],
 };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/fotos/")) return servirFoto(request, env, url.pathname.slice(7));
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try {
-      return await api(request, env, url);
+      return await api(request, env, url, ctx);
     } catch (e) {
       if (e instanceof ErrorApi) return json({ error: e.message }, e.status);
       console.error(e);
@@ -99,14 +99,14 @@ async function configuracion(env) {
 }
 
 /* ---------- Enrutador ---------- */
-async function api(request, env, url) {
+async function api(request, env, url, ctx) {
   const ruta = url.pathname.replace(/\/+$/, "");
   const m = request.method;
   if (m !== "GET" && m !== "HEAD") mismoOrigen(request, url);
 
   // Público
   if (ruta === "/api/tienda" && m === "GET") return tienda(env);
-  if (ruta === "/api/pedidos" && m === "POST") return crearPedido(request, env);
+  if (ruta === "/api/pedidos" && m === "POST") return crearPedido(request, env, ctx);
 
   // Sesión
   if (ruta === "/api/panel/entrar" && m === "POST") return entrar(request, env, url);
@@ -138,6 +138,9 @@ async function api(request, env, url) {
     if (m === "DELETE") return ocultarProducto(env, Number(x[1]));
   }
 
+  if ((x = ruta.match(/^\/api\/panel\/config\/(\w+)$/)) && m === "PUT") { puede("portada"); return guardarConfig(request, env, x[1]); }
+  if (ruta === "/api/panel/videos" && m === "POST") { puede("portada"); return subirFoto(request, env, true); }
+
   if (ruta === "/api/panel/finanzas" && m === "GET") { puede("finanzas"); return finanzas(env, url); }
   if (ruta === "/api/panel/gastos" && m === "POST") { puede("finanzas"); return crearGasto(request, env, yo); }
   if ((x = ruta.match(/^\/api\/panel\/gastos\/(\d+)$/)) && m === "DELETE") { puede("finanzas"); return borrarGasto(env, Number(x[1])); }
@@ -147,6 +150,14 @@ async function api(request, env, url) {
   if ((x = ruta.match(/^\/api\/panel\/equipo\/(\d+)$/)) && m === "PATCH") { puede("equipo"); return editarPersona(request, env, yo, Number(x[1])); }
 
   falla(404, "No encontrado.");
+}
+
+/* ---------- Anti-spam ---------- */
+const ipDe = (request) => request.headers.get("cf-connecting-ip") || "local";
+async function limitar(limitador, request, mensaje) {
+  if (!limitador) return;
+  const { success } = await limitador.limit({ key: ipDe(request) });
+  if (!success) falla(429, mensaje);
 }
 
 /* ---------- Tienda (público) ---------- */
@@ -175,8 +186,17 @@ function costoEnvio(cfg, subtotal) {
   return cfg.envio;
 }
 
-async function crearPedido(request, env) {
+const MAX_PEDIDOS_HORA = 6; // por conexión
+
+async function crearPedido(request, env, ctx) {
+  await limitar(env.LIMITE_PEDIDOS, request, "Estás enviando pedidos muy seguido. Espera un minuto e intenta de nuevo.");
   const d = await cuerpo(request);
+  // Campo trampa: las personas no lo ven; los robots lo llenan
+  if (d.web) falla(400, "No pudimos procesar el pedido.");
+  const ipHash = await sha256("sr|" + ipDe(request));
+  const recientes = await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE ip_hash = ? AND creado > ?")
+    .bind(ipHash, new Date(Date.now() - 3600 * 1000).toISOString().replace(/\.\d+Z$/, "Z")).first();
+  if (recientes.n >= MAX_PEDIDOS_HORA) falla(429, "Ya recibimos varios pedidos desde esta conexión. Escríbenos por WhatsApp y te ayudamos.");
   const c = d.cliente || {};
   const cliente = {
     nombre: texto(c.nombre, 120), cedula: texto(c.cedula, 20).replace(/[^\dA-Za-z]/g, ""),
@@ -227,22 +247,53 @@ async function crearPedido(request, env) {
     try {
       const fila = await env.DB.prepare(
         `INSERT INTO pedidos (ref, cliente_nombre, cliente_cedula, cliente_correo, cliente_celular, ciudad, direccion,
-           subtotal, envio, abono, abono_porcentaje, total, acepto_terminos)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`
+           subtotal, envio, abono, abono_porcentaje, total, acepto_terminos, ip_hash)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`
       ).bind(ref, cliente.nombre, cliente.cedula, cliente.correo, cliente.celular, cliente.ciudad, cliente.direccion,
-        subtotal, envio, abono, cfg.abonoPorcentaje, total, ahora()).first();
+        subtotal, envio, abono, cfg.abonoPorcentaje, total, ahora(), ipHash).first();
       await env.DB.batch([
         ...items.map((i) => env.DB.prepare(
           "INSERT INTO pedido_items (pedido_id, producto_id, marca, nombre, talla, estado, precio, cantidad) VALUES (?,?,?,?,?,?,?,?)"
         ).bind(fila.id, i.producto_id, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad)),
         env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado) VALUES (?, 'pendiente')").bind(fila.id),
       ]);
+      ctx?.waitUntil(avisarPedido(env, { ref, cliente, items, subtotal, envio, abono, total }).catch((e) => console.error("correo", e)));
       return json({ ref, subtotal, envio, abono, total, abonoPorcentaje: cfg.abonoPorcentaje, items }, 201);
     } catch (e) {
       if (!String(e.message).includes("UNIQUE")) throw e; // referencia repetida: probar otra
     }
   }
   falla(500, "No pudimos crear el pedido. Intenta de nuevo.");
+}
+
+/* ---------- Aviso por correo de pedido nuevo ----------
+   Usa el envío de correo de Cloudflare (Email Routing). Funciona cuando en wrangler.jsonc
+   existe el enlace "send_email" llamado CORREO; si no existe, no hace nada. */
+const pesosTxt = (n) => "$" + Math.round(n).toLocaleString("es-CO");
+const b64utf8 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)));
+
+async function avisarPedido(env, p) {
+  if (!env.CORREO || !env.CORREO_DESDE || !env.CORREO_PARA) return;
+  const { EmailMessage } = await import("cloudflare:email");
+  const lineas = p.items.map((i) => `- ${i.cantidad} x ${i.marca} ${i.nombre} (talla ${i.talla}, ${i.estado}) ${pesosTxt(i.precio * i.cantidad)}`);
+  const texto = [
+    `Nuevo pedido ${p.ref}`, "",
+    ...lineas, "",
+    `Productos: ${pesosTxt(p.subtotal)}`, `Envío: ${p.envio ? pesosTxt(p.envio) : "Gratis"}`,
+    `Abono: ${pesosTxt(p.abono)}`, `Total: ${pesosTxt(p.total)}`, "",
+    `Cliente: ${p.cliente.nombre} · Cédula ${p.cliente.cedula}`, `Celular: ${p.cliente.celular}`,
+    `Correo: ${p.cliente.correo}`, `Dirección: ${p.cliente.direccion}, ${p.cliente.ciudad}`, "",
+    "Ver en el panel: https://srselectshop.com/panel.html#pedidos",
+  ].join("\r\n");
+  const asunto = `Nuevo pedido ${p.ref} · ${pesosTxt(p.total)} · ${p.cliente.nombre}`;
+  const raw = [
+    `From: SR Select Shop <${env.CORREO_DESDE}>`, `To: ${env.CORREO_PARA}`,
+    `Subject: =?UTF-8?B?${b64utf8(asunto)}?=`, `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${p.ref}.${Date.now()}@srselectshop.com>`, "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
+    b64utf8(texto).replace(/.{76}/g, "$&\r\n"),
+  ].join("\r\n");
+  await env.CORREO.send(new EmailMessage(env.CORREO_DESDE, env.CORREO_PARA, raw));
 }
 
 /* ---------- Sesión del panel ---------- */
@@ -267,6 +318,7 @@ async function sesionActual(request, env) {
 }
 
 async function entrar(request, env, url) {
+  await limitar(env.LIMITE_ENTRAR, request, "Demasiados intentos. Espera un minuto.");
   const d = await cuerpo(request);
   const usuario = texto(d.usuario, 60).toLowerCase();
   const clave = String(d.clave ?? "").slice(0, 200);
@@ -346,7 +398,7 @@ async function verPedido(env, ref) {
 
 async function editarPedido(request, env, yo, ref) {
   const d = await cuerpo(request);
-  const p = await env.DB.prepare("SELECT id, estado FROM pedidos WHERE ref = ?").bind(ref).first();
+  const p = await env.DB.prepare("SELECT id, estado, stock_descontado FROM pedidos WHERE ref = ?").bind(ref).first();
   if (!p) falla(404, "Pedido no encontrado.");
   const cambios = [], valores = [], extra = [];
   if (d.estado !== undefined) {
@@ -354,6 +406,7 @@ async function editarPedido(request, env, yo, ref) {
     if (d.estado !== p.estado) {
       cambios.push("estado = ?"); valores.push(d.estado);
       extra.push(env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado, usuario_id) VALUES (?,?,?)").bind(p.id, d.estado, yo.id));
+      extra.push(...await movimientoStock(env, p, d.estado));
     }
   }
   if (d.guia !== undefined) { cambios.push("guia = ?"); valores.push(texto(d.guia, 60) || null); }
@@ -364,6 +417,24 @@ async function editarPedido(request, env, yo, ref) {
     ...extra,
   ]);
   return verPedido(env, ref);
+}
+
+// Unidades de entrega inmediata: se restan cuando el pedido pasa de "Esperando abono" a cualquier
+// estado activo, y se devuelven si vuelve a "Esperando abono" o se cancela.
+// Si una talla se queda sin unidades pasa a "Por encargo" en la tienda.
+async function movimientoStock(env, p, nuevo) {
+  const sinStock = ["pendiente", "cancelado"].includes(nuevo);
+  if (sinStock === !p.stock_descontado) return [];
+  const { results: items } = await env.DB.prepare(
+    "SELECT producto_id, talla, SUM(cantidad) AS cant FROM pedido_items WHERE pedido_id = ? AND estado = 'disponible' AND producto_id IS NOT NULL GROUP BY producto_id, talla"
+  ).bind(p.id).all();
+  const ops = items.map((i) => sinStock
+    ? env.DB.prepare("UPDATE producto_tallas SET stock = stock + ?, estado = 'disponible' WHERE producto_id = ? AND talla = ?").bind(i.cant, i.producto_id, i.talla)
+    : env.DB.prepare(`UPDATE producto_tallas SET stock = MAX(stock - ?, 0),
+        estado = CASE WHEN stock - ? <= 0 THEN 'encargo' ELSE estado END
+        WHERE producto_id = ? AND talla = ? AND estado = 'disponible'`).bind(i.cant, i.cant, i.producto_id, i.talla));
+  ops.push(env.DB.prepare("UPDATE pedidos SET stock_descontado = ? WHERE id = ?").bind(sinStock ? 0 : 1, p.id));
+  return ops;
 }
 
 async function registrarPago(request, env, yo, ref) {
@@ -436,30 +507,79 @@ async function ocultarProducto(env, id) {
 
 /* ---------- Fotos (R2) ---------- */
 const TIPOS_FOTO = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const TIPOS_VIDEO = { "video/mp4": "mp4", "video/quicktime": "mov" };
 const MAX_FOTO = 6 * 1024 * 1024;
+const MAX_VIDEO = 90 * 1024 * 1024;
 
-async function subirFoto(request, env) {
+async function subirFoto(request, env, video = false) {
+  const TIPOS = video ? { ...TIPOS_FOTO, ...TIPOS_VIDEO } : TIPOS_FOTO;
+  const max = video ? MAX_VIDEO : MAX_FOTO;
+  const pesado = `El archivo es muy pesado (máximo ${max / 1024 / 1024} MB).`;
   const tipo = (request.headers.get("content-type") || "").split(";")[0].trim();
-  if (!TIPOS_FOTO[tipo]) falla(415, "La foto debe ser JPG, PNG o WebP.");
-  if (Number(request.headers.get("content-length") || 0) > MAX_FOTO) falla(413, "La foto es muy pesada (máximo 6 MB).");
+  if (!TIPOS[tipo]) falla(415, video ? "El archivo debe ser foto (JPG, PNG, WebP) o video (MP4, MOV)." : "La foto debe ser JPG, PNG o WebP.");
+  if (Number(request.headers.get("content-length") || 0) > max) falla(413, pesado);
   const datos = await request.arrayBuffer();
-  if (!datos.byteLength) falla(400, "No llegó la foto.");
-  if (datos.byteLength > MAX_FOTO) falla(413, "La foto es muy pesada (máximo 6 MB).");
+  if (!datos.byteLength) falla(400, "No llegó el archivo.");
+  if (datos.byteLength > max) falla(413, pesado);
   const id = [...aleatorio(8)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const clave = `${Date.now().toString(36)}-${id}.${TIPOS_FOTO[tipo]}`;
+  const clave = `${Date.now().toString(36)}-${id}.${TIPOS[tipo]}`;
   await env.FOTOS.put(clave, datos, { httpMetadata: { contentType: tipo, cacheControl: "public, max-age=31536000, immutable" } });
   return json({ url: `/fotos/${clave}` }, 201);
 }
 
+// Sirve fotos y videos guardados en R2. Los videos se piden por partes (Range), sobre todo en iPhone.
 async function servirFoto(request, env, clave) {
-  if (!/^[a-z0-9]+-[a-f0-9]{16}\.(jpg|png|webp)$/.test(clave)) return new Response("No encontrado", { status: 404 });
-  const obj = await env.FOTOS.get(clave, { onlyIf: request.headers });
+  if (!/^[a-z0-9]+-[a-f0-9]{16}\.(jpg|png|webp|mp4|mov)$/.test(clave)) return new Response("No encontrado", { status: 404 });
+  const rango = request.headers.has("range");
+  const obj = await env.FOTOS.get(clave, { onlyIf: request.headers, range: rango ? request.headers : undefined });
   if (!obj) return new Response("No encontrado", { status: 404 });
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
   headers.set("etag", obj.httpEtag);
+  headers.set("accept-ranges", "bytes");
   if (!("body" in obj) || !obj.body) return new Response(null, { status: 304, headers });
+  if (rango && obj.range) {
+    const inicio = obj.range.offset ?? 0;
+    const largo = obj.range.length ?? obj.size - inicio;
+    headers.set("content-range", `bytes ${inicio}-${inicio + largo - 1}/${obj.size}`);
+    headers.set("content-length", String(largo));
+    return new Response(obj.body, { status: 206, headers });
+  }
+  headers.set("content-length", String(obj.size));
   return new Response(obj.body, { headers });
+}
+
+/* ---------- Portada, campañas y anuncios (panel, solo dueño) ---------- */
+const CONFIG_EDITABLE = ["anuncios", "hero", "campanas", "favoritos", "videos"];
+const CAMPOS_ARCHIVO = new Set(["imagen", "video"]);
+
+// Limpia lo que llega del panel: solo texto corto, números, listas y objetos simples
+function limpiarConfig(v, campo = "", nivel = 0) {
+  if (nivel > 5) falla(400, "Datos no válidos.");
+  if (typeof v === "string") {
+    const t = v.trim().slice(0, 300);
+    if (CAMPOS_ARCHIVO.has(campo)) return /^(\/fotos\/|assets\/|https:\/\/)[^"'<>\s]*$/.test(t) ? t : "";
+    return t;
+  }
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  if (typeof v === "boolean" || v === null) return v;
+  if (Array.isArray(v)) return v.slice(0, 30).map((x) => limpiarConfig(x, campo, nivel + 1));
+  if (typeof v === "object") {
+    return Object.fromEntries(Object.entries(v).slice(0, 30)
+      .filter(([k]) => /^[a-zA-Z]{1,30}$/.test(k))
+      .map(([k, x]) => [k, limpiarConfig(x, k, nivel + 1)]));
+  }
+  return "";
+}
+
+async function guardarConfig(request, env, clave) {
+  if (!CONFIG_EDITABLE.includes(clave)) falla(404, "No encontrado.");
+  const d = await cuerpo(request);
+  const valor = JSON.stringify(limpiarConfig(d.valor, clave));
+  if (valor.length > 40000) falla(413, "Demasiado contenido.");
+  await env.DB.prepare(`INSERT INTO configuracion (clave, valor, actualizado) VALUES (?, ?, ?)
+    ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado`).bind(clave, valor, ahora()).run();
+  return json({ ok: true, valor: JSON.parse(valor) });
 }
 
 /* ---------- Finanzas (panel, solo dueño) ---------- */

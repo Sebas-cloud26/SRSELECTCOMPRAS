@@ -76,7 +76,7 @@ window.SR_CONFIG = {
     { imagen: "assets/campanas/bolsos.jpg", marca: "Mujer", titulo: "Bolsos de diseñador", cursiva: "Favoritos",
       boton: "Ver bolsos", ir: { categoria: "Bolsos" } },
     { imagen: "assets/campanas/relojes.jpg", marca: "Tecnología", titulo: "Relojes inteligentes", cursiva: "Lo nuevo",
-      boton: "Ver tecnología", ir: { categoria: "Tecnología" } },
+      boton: "Ver tecnología", ir: { genero: "tecnologia" } },
     { imagen: "assets/campanas/tenis-mk.jpg", marca: "Michael Kors", titulo: "Tenis originales", cursiva: "Tendencia",
       boton: "Ver Michael Kors", ir: { marca: "Michael Kors" } },
     { imagen: "assets/campanas/boss-camisetas.jpg", marca: "Hombre", titulo: "Camisetas y polos", cursiva: "Básicos",

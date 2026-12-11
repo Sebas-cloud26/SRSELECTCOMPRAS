@@ -28,7 +28,10 @@
   const porId = (id) => P.find((p) => p.id === Number(id));
   const estadoProducto = (p) =>
     p.tallas.some((t) => t.e === "disponible") ? "disponible" : p.tallas.some((t) => t.e === "pronto") ? "pronto" : "encargo";
-  const categoriasDe = (g) => [...new Set(P.filter((p) => p.genero === g || p.genero === "unisex").map((p) => p.categoria))].sort();
+  // Tecnología es una sección propia: no se divide en Mujer / Hombre
+  const esTec = (p) => /^tecnolog/i.test(p.categoria);
+  const deGenero = (p, g) => !esTec(p) && (p.genero === g || p.genero === "unisex");
+  const categoriasDe = (g) => [...new Set(P.filter((p) => deGenero(p, g)).map((p) => p.categoria))].sort();
   const marcasTodas = () => [...new Set([...C.marcas, ...P.map((p) => p.marca)])];
 
   function aviso(txt) {
@@ -171,7 +174,7 @@
     grupo("Mujer", $('[data-menu-genero="mujer"]').innerHTML) +
     grupo("Hombre", $('[data-menu-genero="hombre"]').innerHTML) +
     `<a href="#catalogo" data-ir="${ir({ categoria: "Tenis" })}">Calzado</a>` +
-    `<a href="#catalogo" data-ir="${ir({ categoria: "Tecnología" })}">Tecnología</a>` +
+    `<a href="#catalogo" data-ir="${ir({ genero: "tecnologia" })}">Tecnología</a>` +
     `<a href="#catalogo" data-ir="${ir({ disp: "disponible" })}">Entrega inmediata</a>` +
     `<a href="#encargos" class="oro" data-cerrar>Encargos USA</a>`;
   }
@@ -408,7 +411,7 @@
     const opciones = (lista, valor, todos) => `<option value="">${todos}</option>` +
       lista.map((v) => `<option${v === valor ? " selected" : ""}>${esc(v)}</option>`).join("");
     const cats = [...new Set(P.map((p) => p.categoria))].sort();
-    const titulo = filtro.marca || filtro.categoria || (filtro.genero ? filtro.genero[0].toUpperCase() + filtro.genero.slice(1) : "") ||
+    const titulo = filtro.marca || filtro.categoria || ({ mujer: "Mujer", hombre: "Hombre", tecnologia: "Tecnología" }[filtro.genero] || "") ||
       (filtro.disp === "disponible" ? "Entrega inmediata" : "Catálogo");
     const pill = (campo, val, txt) => `<button data-f="${campo}" data-v="${val}" aria-pressed="${filtro[campo] === val}">${txt}</button>`;
     return `
@@ -416,7 +419,7 @@
         <h1 class="titulo">${esc(titulo)}</h1><p class="sub">Entrega inmediata o por encargo. Separa tus encargos con el ${C.abonoPorcentaje}%.</p></div></div>
       <div class="in">
         <div class="filtros" role="search">
-          <div class="pills">${pill("genero", "", "Todos")}${pill("genero", "mujer", "Mujer")}${pill("genero", "hombre", "Hombre")}</div>
+          <div class="pills">${pill("genero", "", "Todos")}${pill("genero", "mujer", "Mujer")}${pill("genero", "hombre", "Hombre")}${pill("genero", "tecnologia", "Tecnología")}</div>
           <select data-f="marca" aria-label="Marca">${opciones(marcasTodas(), filtro.marca, "Todas las marcas")}</select>
           <select data-f="categoria" aria-label="Categoría">${opciones(cats, filtro.categoria, "Todas las categorías")}</select>
           <select data-f="disp" aria-label="Disponibilidad">
@@ -434,7 +437,7 @@
   function pintarResultados() {
     const q = filtro.q.toLowerCase();
     const lista = P.filter((p) =>
-      (!filtro.genero || p.genero === filtro.genero || p.genero === "unisex") &&
+      (!filtro.genero || (filtro.genero === "tecnologia" ? esTec(p) : deGenero(p, filtro.genero))) &&
       (!filtro.marca || p.marca === filtro.marca) &&
       (!filtro.categoria || p.categoria === filtro.categoria) &&
       (!filtro.disp || p.tallas.some((t) => t.e === filtro.disp)) &&
@@ -537,6 +540,7 @@
           ${campo("celular", "Celular (WhatsApp)", "tel", 'autocomplete="tel" inputmode="tel"')}
           ${campo("ciudad", "Ciudad", "text", 'autocomplete="address-level2"')}
           ${campo("direccion", "Dirección", "text", 'autocomplete="street-address"')}
+          <input name="web" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
           <label class="check ancho"><input type="checkbox" id="terminos" required><span>Acepto los <a href="#politicas" target="_blank">términos y condiciones</a> y la política de cambios.</span></label>
           <label class="check ancho"><input type="checkbox" id="datos" required><span>Autorizo el tratamiento de mis datos personales según la <a href="#politicas" target="_blank">política de privacidad</a> (Ley 1581 de 2012).</span></label>
           <p class="error ancho" id="errForm" hidden></p>
@@ -574,7 +578,7 @@
       try {
         const r = await fetch("/api/pedidos", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ cliente: datos, acepto: true, items: carrito.map(({ id, talla, cant }) => ({ id, talla, cant })) }),
+          body: JSON.stringify({ cliente: datos, acepto: true, web: f.web.value, items: carrito.map(({ id, talla, cant }) => ({ id, talla, cant })) }),
           signal: AbortSignal.timeout(12000),
         });
         const res = await r.json().catch(() => ({}));
@@ -702,10 +706,13 @@
       if (!r.ok) throw new Error(r.status);
       const d = await r.json();
       if (Array.isArray(d.productos)) P = d.productos;
-      for (const k of ["abonoPorcentaje", "envio", "envioGratisDesde", "maxUnidades"]) if (d.config && k in d.config) C[k] = d.config[k];
+      // Valores del negocio y lo que el panel cambió (portada, campañas, anuncios, favoritos, videos)
+      for (const k of ["abonoPorcentaje", "envio", "envioGratisDesde", "maxUnidades", "anuncios", "hero", "campanas", "favoritos", "videos"]) {
+        if (d.config && k in d.config) C[k] = d.config[k];
+      }
     } catch (e) { /* sin servidor: catálogo de js/productos.js */ }
   }
 
   window.addEventListener("hashchange", render);
-  cargarTienda().then(() => { armarMenus(); actualizarCarrito(); render(); });
+  cargarTienda().then(() => { nAnuncio = 0; anuncio(); armarMenus(); actualizarCarrito(); render(); });
 })();

@@ -45,10 +45,11 @@
     resumen: { nombre: "Resumen", permiso: "productos", icono: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>' },
     pedidos: { nombre: "Pedidos", permiso: "pedidos", icono: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>' },
     inventario: { nombre: "Inventario", permiso: "productos", icono: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>' },
+    portada: { nombre: "Portada y campañas", permiso: "portada", icono: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>' },
     finanzas: { nombre: "Finanzas", permiso: "finanzas", icono: '<path d="M12 3v18"/><path d="M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/>' },
     equipo: { nombre: "Equipo y roles", permiso: "equipo", icono: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>' },
   };
-  const QUE_VE = { dueno: "Todo", vendedor: "Resumen, pedidos e inventario", bodega: "Resumen e inventario" };
+  const QUE_VE = { dueno: "Todo (incluye portada, finanzas y equipo)", vendedor: "Resumen, pedidos e inventario", bodega: "Resumen e inventario" };
 
   const ESTADOS = [
     { id: "pendiente", nombre: "Esperando abono", tono: "gris" },
@@ -217,8 +218,17 @@
     productos: async () => { D.productos = (await api("productos")).productos; },
     finanzas: async () => { D.finanzas = await api("finanzas?mes=" + (D.mes || hoy().slice(0, 7))); },
     equipo: async () => { D.equipo = (await api("equipo")).equipo; },
+    portada: async () => {
+      const r = await fetch("/api/tienda", { cache: "no-store" });
+      if (!r.ok) throw new Error("No se pudo cargar la portada.");
+      const cfg = (await r.json()).config || {};
+      if (!D.portada) {
+        const base = JSON.parse(JSON.stringify(C));
+        D.portada = Object.fromEntries(["anuncios", "hero", "campanas", "favoritos", "videos"].map((k) => [k, k in cfg ? cfg[k] : base[k]]));
+      }
+    },
   };
-  const NECESITA = { resumen: ["productos"], pedidos: ["pedidos"], inventario: ["productos"], finanzas: ["finanzas"], equipo: ["equipo"] };
+  const NECESITA = { resumen: ["productos"], pedidos: ["pedidos"], inventario: ["productos"], portada: ["portada", "productos"], finanzas: ["finanzas"], equipo: ["equipo"] };
 
   /* ---------- Resumen ---------- */
   function vResumen() {
@@ -504,6 +514,126 @@
     return res.url;
   }
 
+  /* ---------- Portada y campañas ---------- */
+  // Sube foto (reducida) o video (tal cual) y devuelve su dirección
+  async function subirArchivo(file) {
+    if (file.type.startsWith("image/")) return subirFoto(file);
+    if (!/^video\/(mp4|quicktime)$/.test(file.type)) throw new Error("El video debe ser MP4 o MOV.");
+    if (file.size > 90 * 1024 * 1024) throw new Error("El video pesa más de 90 MB. Recórtalo o comprímelo.");
+    let r;
+    try { r = await fetch("/api/panel/videos", { method: "POST", headers: { "content-type": file.type }, body: file, credentials: "same-origin" }); }
+    catch (e) { throw new Error("Sin conexión. No se subió el video."); }
+    const res = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(res.error || "No se pudo subir el video.");
+    return res.url;
+  }
+
+  const DESTINOS = { inmediata: "Catálogo de entrega inmediata", encargos: "Cómo funcionan los encargos", cotizar: "Cotizar por WhatsApp" };
+  const TIPOS_IR = { todo: "Todo el catálogo", marca: "Una marca", genero: "Mujer / Hombre / Tecnología", categoria: "Una categoría" };
+  const irTipo = (ir) => (ir?.marca ? "marca" : ir?.genero ? "genero" : ir?.categoria ? "categoria" : "todo");
+  const campoTxt = (lab, k, v, extra = "") => `<div class="campo"><label>${lab}</label><input data-k="${k}" value="${esc(v ?? "")}" ${extra}></div>`;
+  const archivo = (lab, k, url, acepta) => `<div class="campo"><label>${lab}</label>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      ${url ? (/\.(mp4|mov)$/i.test(url) ? `<video src="${esc(url)}" muted playsinline style="width:72px;height:96px;object-fit:cover;border-radius:6px;background:#222"></video>`
+        : `<img src="${esc(url)}" alt="" style="width:72px;height:96px;object-fit:cover;border-radius:6px">`) : `<span class="mini-ph">—</span>`}
+      <label class="btn btn--linea">${url ? "Cambiar" : "Subir"}<input type="file" accept="${acepta}" hidden data-archivo="${k}"></label>
+      ${url ? `<button type="button" class="btn btn--linea" data-quitar-archivo="${k}">Quitar</button>` : ""}
+    </div></div>`;
+
+  function vPortada() {
+    const P = D.portada;
+    const caja = (id, titulo, sub, cuerpo) => `<section class="caja" data-bloque="${id}">
+      <div class="caja__cab"><h2>${titulo}</h2><button class="btn btn--negro" data-guardar="${id}">Guardar</button></div>
+      ${sub ? `<p class="pista" style="margin-top:0">${sub}</p>` : ""}${cuerpo}</section>`;
+    const quitarItem = (lista, i, min) => (lista.length > min ? `<button type="button" class="btn btn--linea" data-quitar-item="${lista}|${i}">Quitar</button>` : "");
+    const mover = (lista, i, n) => `${i > 0 ? `<button type="button" class="btn btn--linea" data-subir="${lista}|${i}" aria-label="Subir">↑</button>` : ""}${i < n - 1 ? `<button type="button" class="btn btn--linea" data-bajar="${lista}|${i}" aria-label="Bajar">↓</button>` : ""}`;
+    const marcasCats = (tipo) => tipo === "marca" ? C.marcas : tipo === "genero" ? ["mujer", "hombre", "tecnologia"] : [...new Set(D.productos.map((p) => p.categoria))].sort();
+
+    return cabeza("Portada y campañas", "Lo que guardes aquí se ve de inmediato en la página de inicio") +
+      caja("anuncios", "Barra de anuncios", "Un mensaje por línea. Van rotando arriba de la tienda.",
+        `<div class="campo"><textarea id="anuncios" rows="4" style="padding:10px 12px">${esc(P.anuncios.join("\n"))}</textarea></div>`) +
+
+      caja("hero", "Portada (videos grandes)", "Usa videos verticales de celular. La foto se ve mientras carga el video.",
+        P.hero.map((h, i) => `<div class="camp" data-item="hero|${i}" style="display:block;padding:14px;border:1px solid var(--gris-2);border-radius:10px;margin-bottom:12px">
+          <b>Lámina ${i + 1}</b>
+          <div class="rejilla-2">${archivo("Video", "video", h.video, "video/mp4,video/quicktime")}${archivo("Foto", "imagen", h.imagen, "image/*")}
+            ${campoTxt("Texto pequeño", "eyebrow", h.eyebrow)}${campoTxt("Título", "titulo", h.titulo)}
+            ${campoTxt("Título en dorado", "acento", h.acento)}${campoTxt("Botón", "boton", h.boton)}</div>
+          ${campoTxt("Descripción", "texto", h.texto)}
+          <div class="campo"><label>El botón lleva a</label><select data-k="destino">${Object.entries(DESTINOS).map(([k, v]) => `<option value="${k}" ${k === h.destino ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+          <div class="modal__pie">${mover("hero", i, P.hero.length)}${quitarItem("hero", i, 1)}</div></div>`).join("") +
+        `<button type="button" class="btn btn--linea" data-agregar="hero">+ Agregar lámina</button>`) +
+
+      caja("campanas", "Banners de campaña", "Temporadas, promociones o colecciones. Foto vertical.",
+        P.campanas.map((c, i) => { const t = irTipo(c.ir); return `<div class="camp" data-item="campanas|${i}" style="display:block;padding:14px;border:1px solid var(--gris-2);border-radius:10px;margin-bottom:12px">
+          <b>Banner ${i + 1}</b>
+          <div class="rejilla-2">${archivo("Foto", "imagen", c.imagen, "image/*")}
+            ${campoTxt("Marca o sección (arriba)", "marca", c.marca)}${campoTxt("Palabra en cursiva", "cursiva", c.cursiva)}
+            ${campoTxt("Título", "titulo", c.titulo)}${campoTxt("Botón", "boton", c.boton)}
+            <div class="campo"><label>El botón lleva a</label><select data-ir-tipo>${Object.entries(TIPOS_IR).map(([k, v]) => `<option value="${k}" ${k === t ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+            ${t === "todo" ? "" : `<div class="campo"><label>¿Cuál?</label><select data-ir-valor>${marcasCats(t).map((v) => `<option ${v === c.ir[t] ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>`}
+          </div>
+          <div class="modal__pie">${mover("campanas", i, P.campanas.length)}${quitarItem("campanas", i, 0)}</div></div>`; }).join("") +
+        `<button type="button" class="btn btn--linea" data-agregar="campanas">+ Agregar banner</button>`) +
+
+      caja("videos", "Videos de secciones", "",
+        `<div class="rejilla-2">${[["mujer", "Mujer"], ["hombre", "Hombre"], ["presentacion", "Quién está detrás"]].map(([k, n]) => `<div data-item="videos|${k}" style="padding:14px;border:1px solid var(--gris-2);border-radius:10px">
+          <b>${n}</b>${archivo("Video", "video", P.videos[k]?.video, "video/mp4,video/quicktime")}${archivo("Foto", "imagen", P.videos[k]?.imagen, "image/*")}</div>`).join("")}</div>`) +
+
+      caja("favoritos", "Favoritos de la semana", "Marca los productos que quieres mostrar (en ese orden de la lista).",
+        `<div class="rejilla-2" data-item="favoritos|0">${campoTxt("Título", "titulo", P.favoritos.titulo)}${campoTxt("Subtítulo", "subtitulo", P.favoritos.subtitulo)}</div>
+        <div class="tareas" style="columns:2;margin-top:10px">${D.productos.filter((p) => p.publicado).map((p) => `<label class="interr" style="display:flex;break-inside:avoid"><input type="checkbox" data-fav="${p.id}" ${P.favoritos.productos.includes(p.id) ? "checked" : ""}><span>${esc(p.marca + " · " + p.nombre)}</span></label>`).join("")}</div>`);
+  }
+
+  function enlazarPortada() {
+    const P = D.portada;
+    const blanco = { hero: { eyebrow: "", titulo: "", acento: "", texto: "", boton: "Ver catálogo", destino: "inmediata", imagen: "", video: "" },
+      campanas: { imagen: "", marca: "", titulo: "", cursiva: "", boton: "Ver más", ir: {} } };
+    const objeto = (ref) => { const [l, i] = ref.split("|"); return l === "favoritos" ? P.favoritos : l === "videos" ? (P.videos[i] = P.videos[i] || {}) : P[l][Number(i)]; };
+    const redibujar = () => dibujar("portada");
+
+    $$("[data-item] input[data-k], [data-item] select[data-k]").forEach((x) => x.addEventListener("input", () => { objeto(x.closest("[data-item]").dataset.item)[x.dataset.k] = x.value; }));
+    $("#anuncios").addEventListener("input", (e) => { P.anuncios = e.target.value.split("\n").map((t) => t.trim()).filter(Boolean); });
+    $$("[data-ir-tipo]").forEach((x) => x.addEventListener("change", () => {
+      const o = objeto(x.closest("[data-item]").dataset.item);
+      o.ir = x.value === "todo" ? {} : { [x.value]: x.value === "marca" ? C.marcas[0] : x.value === "genero" ? "mujer" : (D.productos[0]?.categoria || "") };
+      redibujar();
+    }));
+    $$("[data-ir-valor]").forEach((x) => x.addEventListener("change", () => { const o = objeto(x.closest("[data-item]").dataset.item); o.ir = { [irTipo(o.ir)]: x.value }; }));
+    $$("[data-fav]").forEach((x) => x.addEventListener("change", () => {
+      const id = Number(x.dataset.fav);
+      P.favoritos.productos = x.checked ? [...P.favoritos.productos, id] : P.favoritos.productos.filter((n) => n !== id);
+    }));
+    $$("[data-archivo]").forEach((inp) => inp.addEventListener("change", async () => {
+      const f = inp.files[0];
+      if (!f) return;
+      const etiqueta = inp.parentElement;
+      etiqueta.firstChild.textContent = "Subiendo…";
+      try { objeto(inp.closest("[data-item]").dataset.item)[inp.dataset.archivo] = await subirArchivo(f); aviso("Archivo subido. Recuerda tocar Guardar."); redibujar(); }
+      catch (e) { aviso(e.message); etiqueta.firstChild.textContent = "Subir"; }
+    }));
+    $$("[data-quitar-archivo]").forEach((b) => b.addEventListener("click", () => { objeto(b.closest("[data-item]").dataset.item)[b.dataset.quitarArchivo] = ""; redibujar(); }));
+    $$("[data-agregar]").forEach((b) => b.addEventListener("click", () => { P[b.dataset.agregar].push(JSON.parse(JSON.stringify(blanco[b.dataset.agregar]))); redibujar(); }));
+    $$("[data-quitar-item]").forEach((b) => b.addEventListener("click", () => {
+      if (!confirm("¿Quitar este bloque? (Se aplica al tocar Guardar)")) return;
+      const [l, i] = b.dataset.quitarItem.split("|"); P[l].splice(Number(i), 1); redibujar();
+    }));
+    const intercambiar = (ref, d) => { const [l, i] = ref.split("|"); const a = P[l], n = Number(i); [a[n], a[n + d]] = [a[n + d], a[n]]; redibujar(); };
+    $$("[data-subir]").forEach((b) => b.addEventListener("click", () => intercambiar(b.dataset.subir, -1)));
+    $$("[data-bajar]").forEach((b) => b.addEventListener("click", () => intercambiar(b.dataset.bajar, 1)));
+
+    $$("[data-guardar]").forEach((b) => b.addEventListener("click", async () => {
+      const k = b.dataset.guardar;
+      if (k === "anuncios" && !P.anuncios.length) return aviso("Escribe al menos un anuncio.");
+      if (k === "hero" && P.hero.some((h) => !h.titulo || (!h.video && !h.imagen))) return aviso("Cada lámina necesita título y una foto o video.");
+      if (k === "campanas" && P.campanas.some((c) => !c.titulo || !c.imagen)) return aviso("Cada banner necesita título y foto.");
+      b.disabled = true;
+      try { P[k] = (await api("config/" + k, "PUT", { valor: P[k] })).valor; aviso("Guardado. Ya se ve en la tienda."); }
+      catch (e) { aviso(e.message); }
+      b.disabled = false;
+    }));
+  }
+
   /* ---------- Finanzas ---------- */
   function vFinanzas() {
     const f = D.finanzas;
@@ -636,7 +766,7 @@
   /* ---------- Enrutador ---------- */
   const VISTAS = {
     resumen: [vResumen, enlazarVerPedido], pedidos: [vPedidos, () => { enlazarPedidos(); enlazarVerPedido(); }],
-    inventario: [vInventario, enlazarInventario], finanzas: [vFinanzas, enlazarFinanzas], equipo: [vEquipo, enlazarEquipo],
+    inventario: [vInventario, enlazarInventario], portada: [vPortada, enlazarPortada], finanzas: [vFinanzas, enlazarFinanzas], equipo: [vEquipo, enlazarEquipo],
   };
   let cambiandoClave = false;
   let pidiendo = 0;

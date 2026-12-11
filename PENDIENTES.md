@@ -1,7 +1,7 @@
 # Pendientes · SR Select Shop
 
 ## Ajustes anotados (sin prisa)
-- Tecnología no debe dividirse en Mujer / Hombre: debe ser una sección propia en el menú y en los filtros.
+- ✅ Tecnología es sección propia en el menú y en los filtros.
 
 ## Esperando material o datos del Jefe
 - Fotos reales de productos (con precio, marca, tallas y unidades).
@@ -25,10 +25,10 @@
 - ✅ Cloudflare publica solo desde GitHub (rama claude/happy-thompson-ny18j0).
 - ✅ Panel conectado a la base (pedidos, pagos, guía, notas, inventario, finanzas, equipo, cambio de contraseña).
 - ✅ R2 activo: fotos de productos se suben desde el panel (Inventario).
-- Sección Portada y campañas en el panel (necesita R2).
-- Avisar por correo/WhatsApp al equipo cuando entra un pedido nuevo.
-- Descontar stock al confirmar abono de productos de entrega inmediata.
-- Protección anti-spam en pedidos (Cloudflare Turnstile).
+- ✅ Portada y campañas desde el panel: anuncios, videos de portada, banners, videos de secciones y favoritos.
+- Aviso por correo de pedido nuevo: código listo; falta activar Email Routing en Cloudflare (paso del Jefe) y agregar el enlace CORREO.
+- ✅ Stock automático: se descuenta al salir de "Esperando abono" y se devuelve si se cancela.
+- ✅ Anti-spam en pedidos: límite por minuto y por hora por conexión, campo trampa para robots, límite de intentos de ingreso al panel.
 - Panel real: pedidos que llegan solos, inventario y fotos que se publican en la tienda, cambiar videos y banners.
 - Roles reales del equipo (dueño, ventas, bodega).
 - Correo ventas@srselectshop.com (Email Routing de Cloudflare → Gmail).
