@@ -6,7 +6,7 @@ window.SR_CONFIG = {
   nombre: "SR Select Shop",
   whatsapp: "573195683520",          // código de país + número, solo dígitos
   whatsappVisible: "+57 319 568 3520",
-  correo: "ventas.srelect@gmail.com",
+  correo: "ventas@srselectshop.com",
   instagram: "srselect__",
 
   abonoPorcentaje: 50,               // % de los productos que se paga para separar
