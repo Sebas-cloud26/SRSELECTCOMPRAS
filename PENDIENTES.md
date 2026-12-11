@@ -26,7 +26,7 @@
 - ✅ Panel conectado a la base (pedidos, pagos, guía, notas, inventario, finanzas, equipo, cambio de contraseña).
 - ✅ R2 activo: fotos de productos se suben desde el panel (Inventario).
 - ✅ Portada y campañas desde el panel: anuncios, videos de portada, banners, videos de secciones y favoritos.
-- Aviso por correo de pedido nuevo: código listo; falta activar Email Routing en Cloudflare (paso del Jefe) y agregar el enlace CORREO.
+- ✅ Aviso por correo de pedido nuevo (pedidos@srselectshop.com → ventas.srselect@gmail.com).
 - ✅ Stock automático: se descuenta al salir de "Esperando abono" y se devuelve si se cancela.
 - ✅ Anti-spam en pedidos: límite por minuto y por hora por conexión, campo trampa para robots, límite de intentos de ingreso al panel.
 - Panel real: pedidos que llegan solos, inventario y fotos que se publican en la tienda, cambiar videos y banners.

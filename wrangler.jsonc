@@ -28,5 +28,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Aviso por correo de cada pedido nuevo (Email Routing de srselectshop.com).
+  // CORREO_PARA debe estar verificado en Email Routing → Destination addresses.
+  "send_email": [{ "name": "CORREO" }],
+  "vars": {
+    "CORREO_DESDE": "pedidos@srselectshop.com",
+    "CORREO_PARA": "ventas.srselect@gmail.com"
+  },
   "observability": { "enabled": true }
 }
