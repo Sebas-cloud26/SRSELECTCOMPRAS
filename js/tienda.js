@@ -1,11 +1,13 @@
 /* =========================================================
-   SR SELECT SHOP · tienda base (fase 1, sin servidor todavía)
+   SR SELECT SHOP · tienda
+   Lee el catálogo de la base de datos (/api/tienda) y guarda los pedidos en ella (/api/pedidos).
+   Si el servidor no responde, usa js/productos.js y el pedido sigue por WhatsApp.
    Vistas por #: inicio, catalogo, producto-ID, checkout, pedido, politicas (el panel del equipo está en panel.html)
    ========================================================= */
 (function () {
   "use strict";
   const C = window.SR_CONFIG;
-  const P = window.SR_PRODUCTOS || [];
+  let P = window.SR_PRODUCTOS || [];
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const vista = $("#vista");
@@ -155,6 +157,7 @@
 
   /* ---------- Menús (escritorio y celular) ---------- */
   const ir = (f) => esc(JSON.stringify(f));
+  function armarMenus() {
   $("#menuMarcas").innerHTML = marcasTodas().map((m) => `<a href="#catalogo" data-ir="${ir({ marca: m })}">${esc(m)}</a>`).join("");
   ["mujer", "hombre"].forEach((g) => {
     $(`[data-menu-genero="${g}"]`).innerHTML =
@@ -171,6 +174,8 @@
     `<a href="#catalogo" data-ir="${ir({ categoria: "Tecnología" })}">Tecnología</a>` +
     `<a href="#catalogo" data-ir="${ir({ disp: "disponible" })}">Entrega inmediata</a>` +
     `<a href="#encargos" class="oro" data-cerrar>Encargos USA</a>`;
+  }
+  armarMenus();
 
   /* ---------- Datos fijos de pie y WhatsApp ---------- */
   const MSG_GENERAL = `Hola ${C.nombre}, quiero información sobre sus productos.`;
@@ -545,8 +550,10 @@
   function enlazarCheckout() {
     const f = $("#formPedido");
     if (!f) return;
-    f.addEventListener("submit", (e) => {
+    f.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const boton = f.querySelector('button[type="submit"]');
+      if (boton.disabled) return;
       const datos = Object.fromEntries(["nombre", "cedula", "correo", "celular", "ciudad", "direccion"].map((k) => [k, f[k].value.trim()]));
       let error = "";
       if (Object.values(datos).some((v) => !v)) error = "Completa todos los datos de entrega.";
@@ -558,10 +565,27 @@
       err.textContent = error;
       if (error) return;
       guardar("sr_cliente", datos);
+      boton.disabled = true;
+      boton.textContent = "Enviando pedido…";
       const pedido = {
-        ref: `SR-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`,
-        fecha: new Date().toISOString(), cliente: datos, items: carrito.map((i) => ({ ...i })), envio: costoEnvio(subtotal()),
+        ref: "", fecha: new Date().toISOString(), cliente: datos, items: carrito.map((i) => ({ ...i })), envio: costoEnvio(subtotal()),
       };
+      // Guarda el pedido en la base. Si el servidor no responde, el pedido sigue por WhatsApp igual.
+      try {
+        const r = await fetch("/api/pedidos", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cliente: datos, acepto: true, items: carrito.map(({ id, talla, cant }) => ({ id, talla, cant })) }),
+          signal: AbortSignal.timeout(12000),
+        });
+        const res = await r.json().catch(() => ({}));
+        if (r.ok && res.ref) { pedido.ref = res.ref; pedido.envio = res.envio; }
+        else if (r.status >= 400 && r.status < 500 && res.error) {
+          err.textContent = res.error; err.hidden = false;
+          boton.disabled = false; boton.textContent = "Confirmar pedido";
+          return;
+        }
+      } catch (x) { /* sin conexión con el servidor: número local */ }
+      if (!pedido.ref) pedido.ref = `SR-${new Date().getFullYear()}-${String(Math.floor(10000 + Math.random() * 90000))}`;
       guardar("sr_ultimo_pedido", pedido);
       carrito = [];
       actualizarCarrito();
@@ -671,7 +695,17 @@
     else requestAnimationFrame(() => $("#encargos")?.scrollIntoView());
   }
 
+  // Catálogo y valores (abono, envío) desde la base de datos
+  async function cargarTienda() {
+    try {
+      const r = await fetch("/api/tienda", { signal: AbortSignal.timeout(6000) });
+      if (!r.ok) throw new Error(r.status);
+      const d = await r.json();
+      if (Array.isArray(d.productos)) P = d.productos;
+      for (const k of ["abonoPorcentaje", "envio", "envioGratisDesde", "maxUnidades"]) if (d.config && k in d.config) C[k] = d.config[k];
+    } catch (e) { /* sin servidor: catálogo de js/productos.js */ }
+  }
+
   window.addEventListener("hashchange", render);
-  actualizarCarrito();
-  render();
+  cargarTienda().then(() => { armarMenus(); actualizarCarrito(); render(); });
 })();

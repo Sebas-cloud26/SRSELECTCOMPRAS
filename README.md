@@ -13,6 +13,10 @@ que se separan con el 50% y se cierran por WhatsApp.
 | `js/productos.js` | Catálogo de ejemplo (los productos reales llegan con el panel del equipo) |
 | `js/tienda.js` | Funcionamiento: catálogo, ficha, carrito, pedido y mensaje a WhatsApp |
 | `assets/` | Logo |
+| `src/index.js` | **Servidor** (Cloudflare Worker): catálogo, pedidos, inicio de sesión del panel, finanzas y equipo |
+| `migrations/` | Tablas de la base de datos D1 `srselect-db` (se aplican en orden) |
+| `scripts/crear-usuario.mjs` | Crea una persona del equipo con contraseña temporal |
+| `wrangler.jsonc` | Configuración de Cloudflare (Worker `srselectcompras`, base D1) |
 
 ## Páginas
 
@@ -24,4 +28,20 @@ que se separan con el 50% y se cierran por WhatsApp.
 - **Fotos o video de portada**: llena `imagen` o `video` en cada lámina de `hero` en `js/config.js`.
 - **Tipografía**: Montserrat (Google Fonts).
 
-Se publica sola en Vercel al subir cambios a GitHub.
+## Base de datos (Cloudflare D1)
+
+Tablas: `productos`, `producto_tallas`, `producto_fotos`, `pedidos`, `pedido_items`, `pedido_historial`,
+`pagos`, `gastos`, `usuarios`, `sesiones`, `configuracion` (abono %, envío, envío gratis desde).
+
+- La tienda lee el catálogo de `/api/tienda`. Si el servidor no responde usa `js/productos.js`.
+- Los pedidos se guardan en `/api/pedidos`; el servidor calcula precios, envío y abono (no confía en el navegador).
+- El panel usa `/api/panel/...` con sesión segura (cookie HttpOnly, contraseñas PBKDF2, bloqueo tras 5 intentos).
+
+Comandos (desde la carpeta del proyecto):
+
+```sh
+npx wrangler dev                                        # probar en el computador
+npx wrangler d1 migrations apply srselect-db --remote   # aplicar tablas nuevas
+node scripts/crear-usuario.mjs ana "Ana" vendedor > u.sql && npx wrangler d1 execute srselect-db --remote --file u.sql
+npx wrangler deploy                                     # publicar
+```

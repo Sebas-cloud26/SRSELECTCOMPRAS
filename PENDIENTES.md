@@ -17,7 +17,15 @@
 - Envío fijo $15.000, gratis en compras superiores a $500.000. Entrega 15 a 20 días hábiles.
 
 ## Fase 1 · tienda real con servidor
-- Servidor y base de datos (Cloudflare Pages + D1 + R2), con inicio de sesión seguro.
+- ✅ Base de datos D1 `srselect-db` creada con tablas y catálogo de ejemplo.
+- ✅ Servidor con API: catálogo, pedidos, sesión segura, pedidos/pagos, productos, finanzas, equipo.
+- ✅ La tienda lee el catálogo de la base y guarda los pedidos en ella.
+- ✅ Usuario dueño `jefe` creado (contraseña temporal, se cambia al entrar).
+- Publicar el servidor (`wrangler deploy`).
+- Conectar panel.html a la API (hoy sigue en modo de prueba).
+- Activar R2 en el panel de Cloudflare para subir fotos y videos.
+- Descontar stock al confirmar abono de productos de entrega inmediata.
+- Protección anti-spam en pedidos (Cloudflare Turnstile).
 - Panel real: pedidos que llegan solos, inventario y fotos que se publican en la tienda, cambiar videos y banners.
 - Roles reales del equipo (dueño, ventas, bodega).
 - Correo ventas@srselectshop.com (Email Routing de Cloudflare → Gmail).

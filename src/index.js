@@ -1,0 +1,528 @@
+/* =========================================================
+   SR SELECT SHOP · servidor (Cloudflare Worker + D1)
+   - /api/tienda            catálogo publicado y valores de la tienda (público)
+   - /api/pedidos           crear pedido desde la tienda (público)
+   - /api/panel/...         panel del equipo (requiere sesión)
+   Todo lo demás son los archivos de la tienda (HTML, CSS, JS, fotos, videos).
+   ========================================================= */
+
+const DIA = 24 * 60 * 60 * 1000;
+const SESION_DIAS = 7;
+const COOKIE = "sr_sesion";
+const ITERACIONES = 100000; // máximo que permite PBKDF2 en Workers
+const MAX_INTENTOS = 5;     // intentos fallidos antes de bloquear 15 minutos
+
+const ESTADOS_PEDIDO = ["pendiente", "abonado", "comprado", "camino", "listo", "entregado", "cancelado"];
+const ESTADOS_TALLA = ["disponible", "encargo", "pronto"];
+const GENEROS = ["mujer", "hombre", "unisex"];
+
+// Qué puede hacer cada rol en el servidor (el panel solo muestra; aquí se hace cumplir)
+const PERMISOS = {
+  dueno: ["pedidos", "pedidos:editar", "productos", "productos:editar", "finanzas", "equipo"],
+  vendedor: ["pedidos", "pedidos:editar", "productos", "productos:editar"],
+  bodega: ["productos", "productos:editar"],
+};
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    try {
+      return await api(request, env, url);
+    } catch (e) {
+      if (e instanceof ErrorApi) return json({ error: e.message }, e.status);
+      console.error(e);
+      return json({ error: "Ocurrió un error en el servidor. Intenta de nuevo." }, 500);
+    }
+  },
+};
+
+/* ---------- Utilidades ---------- */
+class ErrorApi extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const falla = (status, message) => { throw new ErrorApi(status, message); };
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
+  });
+}
+
+async function cuerpo(request) {
+  if (!(request.headers.get("content-type") || "").includes("application/json")) falla(415, "Formato no válido.");
+  try { return await request.json(); } catch { falla(400, "Datos no válidos."); }
+}
+
+// Las peticiones que cambian algo deben venir de la propia tienda (protección CSRF)
+function mismoOrigen(request, url) {
+  const origen = request.headers.get("origin");
+  if (origen && origen !== url.origin) falla(403, "Origen no permitido.");
+}
+
+const texto = (v, max = 200) => String(v ?? "").trim().slice(0, max);
+const entero = (v) => { const n = Number(String(v ?? "").replace(/[^\d-]/g, "")); return Number.isSafeInteger(n) ? n : NaN; };
+const ahora = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+const hoy = () => new Date().toISOString().slice(0, 10);
+const esFecha = (f) => /^\d{4}-\d{2}-\d{2}$/.test(f) && !isNaN(Date.parse(f));
+
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const aleatorio = (n) => crypto.getRandomValues(new Uint8Array(n));
+async function sha256(t) { return b64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t))); }
+
+async function hashClave(clave, salB64) {
+  const sal = Uint8Array.from(atob(salB64), (c) => c.charCodeAt(0));
+  const llave = await crypto.subtle.importKey("raw", new TextEncoder().encode(clave), "PBKDF2", false, ["deriveBits"]);
+  return b64(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: sal, iterations: ITERACIONES }, llave, 256));
+}
+function igualSeguro(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+async function nuevaClave(clave) {
+  const sal = b64(aleatorio(16));
+  return { sal, hash: await hashClave(clave, sal) };
+}
+function validarClave(c) {
+  if (typeof c !== "string" || c.length < 10) falla(400, "La contraseña debe tener al menos 10 caracteres.");
+  if (c.length > 200) falla(400, "La contraseña es demasiado larga.");
+}
+
+async function configuracion(env) {
+  const { results } = await env.DB.prepare("SELECT clave, valor FROM configuracion").all();
+  return Object.fromEntries(results.map((r) => [r.clave, JSON.parse(r.valor)]));
+}
+
+/* ---------- Enrutador ---------- */
+async function api(request, env, url) {
+  const ruta = url.pathname.replace(/\/+$/, "");
+  const m = request.method;
+  if (m !== "GET" && m !== "HEAD") mismoOrigen(request, url);
+
+  // Público
+  if (ruta === "/api/tienda" && m === "GET") return tienda(env);
+  if (ruta === "/api/pedidos" && m === "POST") return crearPedido(request, env);
+
+  // Sesión
+  if (ruta === "/api/panel/entrar" && m === "POST") return entrar(request, env, url);
+  if (ruta === "/api/panel/salir" && m === "POST") return salir(request, env);
+
+  const yo = await sesionActual(request, env);
+  if (!yo) falla(401, "Tu sesión terminó. Vuelve a ingresar.");
+  if (ruta === "/api/panel/yo" && m === "GET") return json({ usuario: publicoUsuario(yo), permisos: PERMISOS[yo.rol] });
+  if (ruta === "/api/panel/clave" && m === "POST") return cambiarClave(request, env, yo);
+  if (yo.debe_cambiar) falla(403, "Primero cambia tu contraseña.");
+
+  const puede = (p) => PERMISOS[yo.rol]?.includes(p) || falla(403, "Tu rol no tiene acceso a esta sección.");
+  let x;
+
+  if (ruta === "/api/panel/pedidos" && m === "GET") { puede("pedidos"); return listarPedidos(env, url); }
+  if ((x = ruta.match(/^\/api\/panel\/pedidos\/(SR-[\w-]+)$/))) {
+    puede("pedidos");
+    if (m === "GET") return verPedido(env, x[1]);
+    if (m === "PATCH") { puede("pedidos:editar"); return editarPedido(request, env, yo, x[1]); }
+  }
+  if ((x = ruta.match(/^\/api\/panel\/pedidos\/(SR-[\w-]+)\/pagos$/)) && m === "POST") { puede("finanzas"); return registrarPago(request, env, yo, x[1]); }
+
+  if (ruta === "/api/panel/productos" && m === "GET") { puede("productos"); return listarProductosPanel(env); }
+  if (ruta === "/api/panel/productos" && m === "POST") { puede("productos:editar"); return guardarProducto(request, env, null); }
+  if ((x = ruta.match(/^\/api\/panel\/productos\/(\d+)$/))) {
+    puede("productos:editar");
+    if (m === "PUT") return guardarProducto(request, env, Number(x[1]));
+    if (m === "DELETE") return ocultarProducto(env, Number(x[1]));
+  }
+
+  if (ruta === "/api/panel/finanzas" && m === "GET") { puede("finanzas"); return finanzas(env, url); }
+  if (ruta === "/api/panel/gastos" && m === "POST") { puede("finanzas"); return crearGasto(request, env, yo); }
+  if ((x = ruta.match(/^\/api\/panel\/gastos\/(\d+)$/)) && m === "DELETE") { puede("finanzas"); return borrarGasto(env, Number(x[1])); }
+
+  if (ruta === "/api/panel/equipo" && m === "GET") { puede("equipo"); return listarEquipo(env); }
+  if (ruta === "/api/panel/equipo" && m === "POST") { puede("equipo"); return crearPersona(request, env); }
+  if ((x = ruta.match(/^\/api\/panel\/equipo\/(\d+)$/)) && m === "PATCH") { puede("equipo"); return editarPersona(request, env, yo, Number(x[1])); }
+
+  falla(404, "No encontrado.");
+}
+
+/* ---------- Tienda (público) ---------- */
+async function cargarProductos(env, soloPublicados) {
+  const filtro = soloPublicados ? "WHERE publicado = 1" : "";
+  const [prods, tallas, fotos] = await env.DB.batch([
+    env.DB.prepare(`SELECT id, nombre, marca, genero, categoria, precio, descripcion, destacado, publicado FROM productos ${filtro} ORDER BY destacado DESC, id DESC`),
+    env.DB.prepare("SELECT producto_id, talla, estado, stock FROM producto_tallas ORDER BY producto_id, orden, id"),
+    env.DB.prepare("SELECT producto_id, url FROM producto_fotos ORDER BY producto_id, orden, id"),
+  ]);
+  const porId = new Map(prods.results.map((p) => [p.id, { ...p, destacado: !!p.destacado, publicado: !!p.publicado, tallas: [], fotos: [] }]));
+  for (const t of tallas.results) porId.get(t.producto_id)?.tallas.push({ t: t.talla, e: t.estado, stock: t.stock });
+  for (const f of fotos.results) porId.get(f.producto_id)?.fotos.push(f.url);
+  return [...porId.values()];
+}
+
+async function tienda(env) {
+  const [productos, cfg] = await Promise.all([cargarProductos(env, true), configuracion(env)]);
+  // La tienda no necesita saber cuántas unidades exactas hay
+  for (const p of productos) { delete p.publicado; p.tallas = p.tallas.map(({ t, e }) => ({ t, e })); }
+  return json({ productos, config: cfg }, 200, { "cache-control": "public, max-age=30" });
+}
+
+function costoEnvio(cfg, subtotal) {
+  if (cfg.envioGratisDesde != null && subtotal > cfg.envioGratisDesde) return 0;
+  return cfg.envio;
+}
+
+async function crearPedido(request, env) {
+  const d = await cuerpo(request);
+  const c = d.cliente || {};
+  const cliente = {
+    nombre: texto(c.nombre, 120), cedula: texto(c.cedula, 20).replace(/[^\dA-Za-z]/g, ""),
+    correo: texto(c.correo, 160).toLowerCase(), celular: texto(c.celular, 20).replace(/[^\d+]/g, ""),
+    ciudad: texto(c.ciudad, 80), direccion: texto(c.direccion, 200),
+  };
+  if (Object.values(cliente).some((v) => !v)) falla(400, "Completa todos los datos de entrega.");
+  if (!/^\S+@\S+\.\S+$/.test(cliente.correo)) falla(400, "Revisa el correo.");
+  if (cliente.celular.replace(/\D/g, "").length < 10) falla(400, "Revisa el celular (10 dígitos).");
+  if (d.acepto !== true) falla(400, "Debes aceptar los términos y la autorización de datos.");
+
+  const cfg = await configuracion(env);
+  const pedidos = Array.isArray(d.items) ? d.items.slice(0, 30) : [];
+  if (!pedidos.length) falla(400, "Tu carrito está vacío.");
+
+  // Los precios y el estado de cada talla salen de la base, nunca de lo que envía el navegador
+  const ids = [...new Set(pedidos.map((i) => entero(i.id)).filter((n) => n > 0))];
+  if (!ids.length) falla(400, "Tu carrito está vacío.");
+  const marcas = ids.map(() => "?").join(",");
+  const [prods, tallas] = await env.DB.batch([
+    env.DB.prepare(`SELECT id, nombre, marca, precio FROM productos WHERE publicado = 1 AND id IN (${marcas})`).bind(...ids),
+    env.DB.prepare(`SELECT producto_id, talla, estado FROM producto_tallas WHERE producto_id IN (${marcas})`).bind(...ids),
+  ]);
+  const P = new Map(prods.results.map((p) => [p.id, p]));
+  const T = new Map(tallas.results.map((t) => [`${t.producto_id}|${t.talla}`, t.estado]));
+
+  const items = [];
+  for (const i of pedidos) {
+    const p = P.get(entero(i.id));
+    const talla = texto(i.talla, 20);
+    const cant = entero(i.cant);
+    if (!p) falla(409, "Uno de los productos ya no está disponible. Revisa tu carrito.");
+    const estado = T.get(`${p.id}|${talla}`);
+    if (!estado) falla(409, `La talla ${talla} de ${p.nombre} ya no está disponible.`);
+    if (!(cant >= 1 && cant <= (cfg.maxUnidades || 10))) falla(400, "Revisa las cantidades.");
+    items.push({ producto_id: p.id, marca: p.marca, nombre: p.nombre, talla, estado, precio: p.precio, cantidad: cant });
+  }
+
+  const subtotal = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  const envio = costoEnvio(cfg, subtotal);
+  const abono = Math.round((subtotal * cfg.abonoPorcentaje) / 100);
+  const total = subtotal + envio;
+  const anio = new Date().getUTCFullYear();
+
+  for (let intento = 0; intento < 5; intento++) {
+    const n = new Uint32Array(aleatorio(4).buffer)[0] % 90000 + 10000;
+    const ref = `SR-${anio}-${n}`;
+    try {
+      const fila = await env.DB.prepare(
+        `INSERT INTO pedidos (ref, cliente_nombre, cliente_cedula, cliente_correo, cliente_celular, ciudad, direccion,
+           subtotal, envio, abono, abono_porcentaje, total, acepto_terminos)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`
+      ).bind(ref, cliente.nombre, cliente.cedula, cliente.correo, cliente.celular, cliente.ciudad, cliente.direccion,
+        subtotal, envio, abono, cfg.abonoPorcentaje, total, ahora()).first();
+      await env.DB.batch([
+        ...items.map((i) => env.DB.prepare(
+          "INSERT INTO pedido_items (pedido_id, producto_id, marca, nombre, talla, estado, precio, cantidad) VALUES (?,?,?,?,?,?,?,?)"
+        ).bind(fila.id, i.producto_id, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad)),
+        env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado) VALUES (?, 'pendiente')").bind(fila.id),
+      ]);
+      return json({ ref, subtotal, envio, abono, total, abonoPorcentaje: cfg.abonoPorcentaje, items }, 201);
+    } catch (e) {
+      if (!String(e.message).includes("UNIQUE")) throw e; // referencia repetida: probar otra
+    }
+  }
+  falla(500, "No pudimos crear el pedido. Intenta de nuevo.");
+}
+
+/* ---------- Sesión del panel ---------- */
+function leerCookie(request) {
+  const c = request.headers.get("cookie") || "";
+  const m = c.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
+  return m ? m[1] : null;
+}
+function cookieSesion(url, token, maxAge) {
+  const segura = url.protocol === "https:" ? "; Secure" : "";
+  return `${COOKIE}=${token}; Path=/api/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${segura}`;
+}
+const publicoUsuario = (u) => ({ id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, debeCambiar: !!u.debe_cambiar });
+
+async function sesionActual(request, env) {
+  const token = leerCookie(request);
+  if (!token) return null;
+  return env.DB.prepare(
+    `SELECT u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
+     WHERE s.token_hash = ? AND s.expira > ? AND u.activo = 1`
+  ).bind(await sha256(token), ahora()).first();
+}
+
+async function entrar(request, env, url) {
+  const d = await cuerpo(request);
+  const usuario = texto(d.usuario, 60).toLowerCase();
+  const clave = String(d.clave ?? "").slice(0, 200);
+  if (!usuario || !clave) falla(400, "Escribe tu usuario y tu contraseña.");
+  const u = await env.DB.prepare("SELECT * FROM usuarios WHERE usuario = ?").bind(usuario).first();
+  const incorrecto = "Usuario o contraseña incorrectos.";
+  if (!u) { await hashClave(clave, b64(aleatorio(16))); falla(401, incorrecto); } // mismo tiempo de respuesta
+  if (u.bloqueado_hasta && u.bloqueado_hasta > ahora()) falla(429, "Demasiados intentos. Espera 15 minutos e intenta de nuevo.");
+  const ok = igualSeguro(await hashClave(clave, u.clave_sal), u.clave_hash);
+  if (!ok || !u.activo) {
+    const intentos = u.intentos + 1;
+    const bloqueo = intentos >= MAX_INTENTOS ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
+    await env.DB.prepare("UPDATE usuarios SET intentos = ?, bloqueado_hasta = ? WHERE id = ?")
+      .bind(bloqueo ? 0 : intentos, bloqueo, u.id).run();
+    falla(401, incorrecto);
+  }
+  const token = b64(aleatorio(32)).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" }[c]));
+  await env.DB.batch([
+    env.DB.prepare("UPDATE usuarios SET intentos = 0, bloqueado_hasta = NULL WHERE id = ?").bind(u.id),
+    env.DB.prepare("DELETE FROM sesiones WHERE expira <= ?").bind(ahora()),
+    env.DB.prepare("INSERT INTO sesiones (token_hash, usuario_id, expira) VALUES (?, ?, ?)")
+      .bind(await sha256(token), u.id, new Date(Date.now() + SESION_DIAS * DIA).toISOString()),
+  ]);
+  return json({ usuario: publicoUsuario(u), permisos: PERMISOS[u.rol] }, 200,
+    { "set-cookie": cookieSesion(url, token, SESION_DIAS * 86400) });
+}
+
+async function salir(request, env) {
+  const token = leerCookie(request);
+  if (token) await env.DB.prepare("DELETE FROM sesiones WHERE token_hash = ?").bind(await sha256(token)).run();
+  return json({ ok: true }, 200, { "set-cookie": cookieSesion(new URL(request.url), "", 0) });
+}
+
+async function cambiarClave(request, env, yo) {
+  const d = await cuerpo(request);
+  const actual = await hashClave(String(d.actual ?? ""), yo.clave_sal);
+  if (!igualSeguro(actual, yo.clave_hash)) falla(401, "La contraseña actual no es correcta.");
+  validarClave(d.nueva);
+  if (d.nueva === d.actual) falla(400, "La contraseña nueva debe ser distinta.");
+  const { sal, hash } = await nuevaClave(d.nueva);
+  const token = leerCookie(request);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE usuarios SET clave_hash = ?, clave_sal = ?, debe_cambiar = 0 WHERE id = ?").bind(hash, sal, yo.id),
+    // Cierra las demás sesiones abiertas de esta persona
+    env.DB.prepare("DELETE FROM sesiones WHERE usuario_id = ? AND token_hash <> ?").bind(yo.id, await sha256(token)),
+  ]);
+  return json({ ok: true });
+}
+
+/* ---------- Pedidos (panel) ---------- */
+async function listarPedidos(env, url) {
+  const estado = url.searchParams.get("estado");
+  const where = ESTADOS_PEDIDO.includes(estado) ? "WHERE p.estado = ?" : "";
+  const stmt = env.DB.prepare(
+    `SELECT p.*, COALESCE((SELECT SUM(valor) FROM pagos WHERE pedido_id = p.id), 0) AS pagado
+     FROM pedidos p ${where} ORDER BY p.creado DESC LIMIT 500`
+  );
+  const pedidos = (await (where ? stmt.bind(estado) : stmt).all()).results;
+  if (!pedidos.length) return json({ pedidos: [] });
+  const { results: items } = await env.DB.prepare(
+    `SELECT * FROM pedido_items WHERE pedido_id IN (${pedidos.map(() => "?").join(",")})`
+  ).bind(...pedidos.map((p) => p.id)).all();
+  for (const p of pedidos) p.items = items.filter((i) => i.pedido_id === p.id);
+  return json({ pedidos });
+}
+
+async function verPedido(env, ref) {
+  const p = await env.DB.prepare("SELECT * FROM pedidos WHERE ref = ?").bind(ref).first();
+  if (!p) falla(404, "Pedido no encontrado.");
+  const [items, historial, pagos] = await env.DB.batch([
+    env.DB.prepare("SELECT * FROM pedido_items WHERE pedido_id = ?").bind(p.id),
+    env.DB.prepare("SELECT h.estado, h.fecha, u.nombre AS quien FROM pedido_historial h LEFT JOIN usuarios u ON u.id = h.usuario_id WHERE h.pedido_id = ? ORDER BY h.id").bind(p.id),
+    env.DB.prepare("SELECT * FROM pagos WHERE pedido_id = ? ORDER BY fecha, id").bind(p.id),
+  ]);
+  return json({ pedido: { ...p, items: items.results, historial: historial.results, pagos: pagos.results } });
+}
+
+async function editarPedido(request, env, yo, ref) {
+  const d = await cuerpo(request);
+  const p = await env.DB.prepare("SELECT id, estado FROM pedidos WHERE ref = ?").bind(ref).first();
+  if (!p) falla(404, "Pedido no encontrado.");
+  const cambios = [], valores = [], extra = [];
+  if (d.estado !== undefined) {
+    if (!ESTADOS_PEDIDO.includes(d.estado)) falla(400, "Estado no válido.");
+    if (d.estado !== p.estado) {
+      cambios.push("estado = ?"); valores.push(d.estado);
+      extra.push(env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado, usuario_id) VALUES (?,?,?)").bind(p.id, d.estado, yo.id));
+    }
+  }
+  if (d.guia !== undefined) { cambios.push("guia = ?"); valores.push(texto(d.guia, 60) || null); }
+  if (d.notas !== undefined) { cambios.push("notas = ?"); valores.push(texto(d.notas, 2000)); }
+  if (!cambios.length) return verPedido(env, ref);
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE pedidos SET ${cambios.join(", ")}, actualizado = ? WHERE id = ?`).bind(...valores, ahora(), p.id),
+    ...extra,
+  ]);
+  return verPedido(env, ref);
+}
+
+async function registrarPago(request, env, yo, ref) {
+  const d = await cuerpo(request);
+  const p = await env.DB.prepare("SELECT id FROM pedidos WHERE ref = ?").bind(ref).first();
+  if (!p) falla(404, "Pedido no encontrado.");
+  const valor = entero(d.valor);
+  const tipo = ["abono", "saldo", "otro"].includes(d.tipo) ? d.tipo : falla(400, "Tipo de pago no válido.");
+  if (!(valor > 0)) falla(400, "Escribe el valor recibido.");
+  const fecha = esFecha(d.fecha) ? d.fecha : hoy();
+  await env.DB.prepare("INSERT INTO pagos (pedido_id, tipo, valor, medio, fecha, usuario_id) VALUES (?,?,?,?,?,?)")
+    .bind(p.id, tipo, valor, texto(d.medio, 60), fecha, yo.id).run();
+  return verPedido(env, ref);
+}
+
+/* ---------- Productos (panel) ---------- */
+async function listarProductosPanel(env) {
+  return json({ productos: await cargarProductos(env, false) });
+}
+
+function leerProducto(d) {
+  const p = {
+    nombre: texto(d.nombre, 120), marca: texto(d.marca, 60), categoria: texto(d.categoria, 60),
+    genero: GENEROS.includes(d.genero) ? d.genero : falla(400, "Elige para quién es (mujer, hombre o unisex)."),
+    precio: entero(d.precio), descripcion: texto(d.descripcion, 2000),
+    destacado: d.destacado ? 1 : 0, publicado: d.publicado === false ? 0 : 1,
+  };
+  if (!p.nombre || !p.marca || !p.categoria) falla(400, "Completa nombre, marca y categoría.");
+  if (!(p.precio > 0)) falla(400, "Escribe el precio.");
+  const tallas = (Array.isArray(d.tallas) ? d.tallas : []).slice(0, 40).map((t) => ({
+    t: texto(t.t, 20), e: ESTADOS_TALLA.includes(t.e) ? t.e : "encargo", stock: Math.max(0, entero(t.stock) || 0),
+  })).filter((t) => t.t);
+  if (!tallas.length) falla(400, "Escribe al menos una talla (por ejemplo Única).");
+  if (new Set(tallas.map((t) => t.t.toLowerCase())).size !== tallas.length) falla(400, "Hay tallas repetidas.");
+  const fotos = (Array.isArray(d.fotos) ? d.fotos : []).slice(0, 12).map((f) => texto(f, 500))
+    .filter((f) => /^(https:\/\/|\/|assets\/)/.test(f));
+  return { p, tallas, fotos };
+}
+
+async function guardarProducto(request, env, id) {
+  const { p, tallas, fotos } = leerProducto(await cuerpo(request));
+  if (id === null) {
+    const fila = await env.DB.prepare(
+      "INSERT INTO productos (nombre, marca, genero, categoria, precio, descripcion, destacado, publicado) VALUES (?,?,?,?,?,?,?,?) RETURNING id"
+    ).bind(p.nombre, p.marca, p.genero, p.categoria, p.precio, p.descripcion, p.destacado, p.publicado).first();
+    id = fila.id;
+  } else {
+    const r = await env.DB.prepare(
+      "UPDATE productos SET nombre=?, marca=?, genero=?, categoria=?, precio=?, descripcion=?, destacado=?, publicado=?, actualizado=? WHERE id=?"
+    ).bind(p.nombre, p.marca, p.genero, p.categoria, p.precio, p.descripcion, p.destacado, p.publicado, ahora(), id).run();
+    if (!r.meta.changes) falla(404, "Producto no encontrado.");
+  }
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM producto_tallas WHERE producto_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM producto_fotos WHERE producto_id = ?").bind(id),
+    ...tallas.map((t, i) => env.DB.prepare("INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (?,?,?,?,?)")
+      .bind(id, t.t, t.e, t.stock, i)),
+    ...fotos.map((f, i) => env.DB.prepare("INSERT INTO producto_fotos (producto_id, url, orden) VALUES (?,?,?)").bind(id, f, i)),
+  ]);
+  const todos = await cargarProductos(env, false);
+  return json({ producto: todos.find((x) => x.id === id) }, 201);
+}
+
+// No se borra: se oculta de la tienda para no perder el historial de pedidos
+async function ocultarProducto(env, id) {
+  const r = await env.DB.prepare("UPDATE productos SET publicado = 0, actualizado = ? WHERE id = ?").bind(ahora(), id).run();
+  if (!r.meta.changes) falla(404, "Producto no encontrado.");
+  return json({ ok: true });
+}
+
+/* ---------- Finanzas (panel, solo dueño) ---------- */
+async function finanzas(env, url) {
+  const mes = /^\d{4}-\d{2}$/.test(url.searchParams.get("mes") || "") ? url.searchParams.get("mes") : hoy().slice(0, 7);
+  const desde = `${mes}-01`, hasta = `${mes}-31`;
+  const [ventas, pagos, gastos, porCobrar] = await env.DB.batch([
+    env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM pedidos WHERE estado NOT IN ('pendiente','cancelado') AND substr(creado,1,7) = ?").bind(mes),
+    env.DB.prepare("SELECT g.*, p.ref FROM pagos g JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? ORDER BY g.fecha DESC, g.id DESC").bind(desde, hasta),
+    env.DB.prepare("SELECT g.*, p.ref FROM gastos g LEFT JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? ORDER BY g.fecha DESC, g.id DESC").bind(desde, hasta),
+    env.DB.prepare(`SELECT COALESCE(SUM(p.total - COALESCE((SELECT SUM(valor) FROM pagos WHERE pedido_id = p.id),0)),0) AS saldo
+                    FROM pedidos p WHERE p.estado NOT IN ('pendiente','cancelado','entregado')`),
+  ]);
+  const suma = (l) => l.reduce((s, x) => s + x.valor, 0);
+  return json({
+    mes,
+    ventas: ventas.results[0],
+    recibido: suma(pagos.results),
+    gastado: suma(gastos.results),
+    porCobrar: porCobrar.results[0].saldo,
+    pagos: pagos.results,
+    gastos: gastos.results,
+  });
+}
+
+async function crearGasto(request, env, yo) {
+  const d = await cuerpo(request);
+  const concepto = texto(d.concepto, 200);
+  const valor = entero(d.valor);
+  if (!concepto) falla(400, "Escribe en qué se gastó.");
+  if (!(valor > 0)) falla(400, "Escribe el valor del gasto.");
+  let pedidoId = null;
+  if (d.ref) {
+    const p = await env.DB.prepare("SELECT id FROM pedidos WHERE ref = ?").bind(texto(d.ref, 30)).first();
+    if (!p) falla(404, "No existe ese número de pedido.");
+    pedidoId = p.id;
+  }
+  const g = await env.DB.prepare("INSERT INTO gastos (fecha, concepto, valor, pedido_id, usuario_id) VALUES (?,?,?,?,?) RETURNING *")
+    .bind(esFecha(d.fecha) ? d.fecha : hoy(), concepto, valor, pedidoId, yo.id).first();
+  return json({ gasto: g }, 201);
+}
+
+async function borrarGasto(env, id) {
+  const r = await env.DB.prepare("DELETE FROM gastos WHERE id = ?").bind(id).run();
+  if (!r.meta.changes) falla(404, "Gasto no encontrado.");
+  return json({ ok: true });
+}
+
+/* ---------- Equipo (panel, solo dueño) ---------- */
+async function listarEquipo(env) {
+  const { results } = await env.DB.prepare("SELECT id, usuario, nombre, rol, activo, debe_cambiar, creado FROM usuarios ORDER BY id").all();
+  return json({ equipo: results.map((u) => ({ ...u, activo: !!u.activo, debe_cambiar: !!u.debe_cambiar })) });
+}
+
+// La persona nueva entra con una contraseña temporal y el sistema le pide cambiarla
+async function crearPersona(request, env) {
+  const d = await cuerpo(request);
+  const nombre = texto(d.nombre, 80);
+  const usuario = texto(d.usuario, 30).toLowerCase();
+  if (!nombre) falla(400, "Escribe el nombre.");
+  if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) falla(400, "El usuario debe tener de 3 a 30 letras o números, sin espacios.");
+  if (!Object.hasOwn(PERMISOS, d.rol)) falla(400, "Rol no válido.");
+  validarClave(d.clave);
+  const { sal, hash } = await nuevaClave(d.clave);
+  try {
+    await env.DB.prepare("INSERT INTO usuarios (usuario, nombre, rol, clave_hash, clave_sal, debe_cambiar) VALUES (?,?,?,?,?,1)")
+      .bind(usuario, nombre, d.rol, hash, sal).run();
+  } catch (e) {
+    if (String(e.message).includes("UNIQUE")) falla(409, "Ese usuario ya existe.");
+    throw e;
+  }
+  return listarEquipo(env);
+}
+
+async function editarPersona(request, env, yo, id) {
+  const d = await cuerpo(request);
+  if (id === yo.id && (d.rol !== undefined || d.activo !== undefined)) falla(400, "No puedes cambiar tu propio rol ni quitarte el acceso.");
+  const u = await env.DB.prepare("SELECT id FROM usuarios WHERE id = ?").bind(id).first();
+  if (!u) falla(404, "Persona no encontrada.");
+  const ops = [];
+  if (d.rol !== undefined) {
+    if (!Object.hasOwn(PERMISOS, d.rol)) falla(400, "Rol no válido.");
+    ops.push(env.DB.prepare("UPDATE usuarios SET rol = ? WHERE id = ?").bind(d.rol, id));
+  }
+  if (d.activo !== undefined) {
+    ops.push(env.DB.prepare("UPDATE usuarios SET activo = ? WHERE id = ?").bind(d.activo ? 1 : 0, id));
+    if (!d.activo) ops.push(env.DB.prepare("DELETE FROM sesiones WHERE usuario_id = ?").bind(id));
+  }
+  if (d.clave !== undefined) { // restablecer contraseña: la persona deberá cambiarla al entrar
+    validarClave(d.clave);
+    const { sal, hash } = await nuevaClave(d.clave);
+    ops.push(env.DB.prepare("UPDATE usuarios SET clave_hash = ?, clave_sal = ?, debe_cambiar = 1, intentos = 0, bloqueado_hasta = NULL WHERE id = ?").bind(hash, sal, id));
+    ops.push(env.DB.prepare("DELETE FROM sesiones WHERE usuario_id = ?").bind(id));
+  }
+  if (ops.length) await env.DB.batch(ops);
+  return listarEquipo(env);
+}

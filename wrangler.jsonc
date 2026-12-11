@@ -1,11 +1,25 @@
 // Configuración de Cloudflare para SR Select Shop.
-// Por ahora publica la tienda como archivos (HTML, CSS, JS, fotos y videos).
-// En la fase 1 aquí se agregan la base de datos (D1) y el almacenamiento de fotos (R2).
+// - src/index.js: servidor (API de la tienda y del panel)
+// - D1 "srselect-db": base de datos (tablas en migrations/)
+// - Archivos de la tienda (HTML, CSS, JS, fotos y videos) desde esta carpeta
+// Las fotos subidas desde el panel (R2) se agregan cuando R2 esté activado en la cuenta.
 {
-  "name": "srselectshop",
+  "name": "srselectcompras",
+  "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": ".",
-    "not_found_handling": "404-page"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "srselect-db",
+      "database_id": "6beb3130-b389-4ef6-8acf-60edf6590954",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": { "enabled": true }
 }

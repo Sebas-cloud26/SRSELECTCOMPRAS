@@ -5,3 +5,9 @@ wrangler.jsonc
 .assetsignore
 README.md
 PENDIENTES.md
+src
+migrations
+scripts
+package.json
+package-lock.json
+.wrangler

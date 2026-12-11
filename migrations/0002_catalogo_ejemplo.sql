@@ -1,0 +1,42 @@
+-- Catálogo de ejemplo que hoy muestra la tienda (js/productos.js).
+-- Se reemplaza desde el panel cuando lleguen los productos reales.
+
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (1, 'Tenis Samba OG', 'Adidas', 'unisex', 'Tenis', 320000, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (1, '38', 'disponible', 1, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (1, '40', 'disponible', 1, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (1, '41', 'encargo', 0, 2);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (1, '42', 'encargo', 0, 3);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (2, 'Bolso Jet Set Tote', 'Michael Kors', 'mujer', 'Bolsos', 690000, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (2, 'Única', 'disponible', 1, 0);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (3, 'Camiseta Ikonik', 'Karl Lagerfeld', 'hombre', 'Camisetas', 289000, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (3, 'S', 'disponible', 1, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (3, 'M', 'disponible', 1, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (3, 'L', 'encargo', 0, 2);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (4, 'Bolso Tabby 26', 'Coach', 'mujer', 'Bolsos', 1450000, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (4, 'Única', 'encargo', 0, 0);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (5, 'Polo Classic Fit', 'Tommy Hilfiger', 'hombre', 'Polos', 259000, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (5, 'M', 'disponible', 1, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (5, 'L', 'pronto', 0, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (5, 'XL', 'encargo', 0, 2);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (6, 'Tenis Air Force 1 ''07', 'Nike', 'hombre', 'Tenis', 560000, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (6, '40', 'pronto', 0, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (6, '41', 'pronto', 0, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (6, '42', 'encargo', 0, 2);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (7, 'Buzo Monogram Logo', 'Calvin Klein', 'mujer', 'Buzos', 349000, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (7, 'XS', 'disponible', 1, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (7, 'S', 'disponible', 1, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (7, 'M', 'encargo', 0, 2);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (8, 'Reloj Hugo Boss Grand Prix', 'Hugo Boss', 'hombre', 'Relojes', 980000, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (8, 'Única', 'encargo', 0, 0);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (9, 'Gorra Logo Bordado', 'Nautica', 'unisex', 'Gorras', 149000, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (9, 'Única', 'disponible', 1, 0);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (10, 'Tenis Suede Classic', 'Puma', 'mujer', 'Tenis', 379000, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (10, '36', 'disponible', 1, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (10, '37', 'encargo', 0, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (10, '38', 'encargo', 0, 2);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (11, 'Jean Slim Tapered', 'Guess', 'hombre', 'Jeans', 329000, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (11, '30', 'disponible', 1, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (11, '32', 'disponible', 1, 1);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (11, '34', 'encargo', 0, 2);
+INSERT INTO productos (id, nombre, marca, genero, categoria, precio, destacado) VALUES (12, 'AirPods Pro (2.ª gen.)', 'Apple', 'unisex', 'Tecnología', 1190000, 0);
+INSERT INTO producto_tallas (producto_id, talla, estado, stock, orden) VALUES (12, 'Única', 'encargo', 0, 0);
