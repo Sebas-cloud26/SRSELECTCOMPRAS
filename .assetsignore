@@ -11,3 +11,5 @@ scripts
 package.json
 package-lock.json
 .wrangler
+.gitignore
+js/tienda.js
