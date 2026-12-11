@@ -2,7 +2,8 @@
 // - src/index.js: servidor (API de la tienda y del panel)
 // - D1 "srselect-db": base de datos (tablas en migrations/)
 // - Archivos de la tienda (HTML, CSS, JS, fotos y videos) desde esta carpeta
-// Las fotos subidas desde el panel (R2) se agregan cuando R2 esté activado en la cuenta.
+// - R2 "srselect-fotos": fotos subidas desde el panel (se ven en /fotos/...)
+// Se publica solo desde GitHub (Cloudflare Builds) al subir cambios a la rama de producción.
 {
   "name": "srselectcompras",
   "main": "src/index.js",
@@ -11,10 +12,9 @@
     "directory": ".",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/api/*", "/js/tienda.js", "/js/panel.js"]
+    "run_worker_first": ["/api/*", "/fotos/*"]
   },
-  // TEMPORAL: ver nota al inicio de src/index.js
-  "rules": [{ "type": "Text", "globs": ["**/js/tienda.js", "**/js/panel.js"], "fallthrough": true }],
+  "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "srselect-fotos" }],
   "d1_databases": [
     {
       "binding": "DB",

@@ -3,15 +3,9 @@
    - /api/tienda            catálogo publicado y valores de la tienda (público)
    - /api/pedidos           crear pedido desde la tienda (público)
    - /api/panel/...         panel del equipo (requiere sesión)
+   - /fotos/...             fotos subidas desde el panel (guardadas en R2)
    Todo lo demás son los archivos de la tienda (HTML, CSS, JS, fotos, videos).
    ========================================================= */
-
-// TEMPORAL: tienda.js y panel.js van dentro del servidor porque desde el entorno de Claude no se pueden
-// subir archivos estáticos nuevos. Cuando se publique desde GitHub o un computador, quitar esto,
-// la regla "Text" de wrangler.jsonc y la línea js/tienda.js de .assetsignore.
-import tiendaJs from "../js/tienda.js";
-import panelJs from "../js/panel.js";
-const ARCHIVOS_JS = { "/js/tienda.js": tiendaJs, "/js/panel.js": panelJs };
 
 const DIA = 24 * 60 * 60 * 1000;
 const SESION_DIAS = 7;
@@ -33,9 +27,7 @@ const PERMISOS = {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (ARCHIVOS_JS[url.pathname]) {
-      return new Response(ARCHIVOS_JS[url.pathname], { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
-    }
+    if (url.pathname.startsWith("/fotos/")) return servirFoto(request, env, url.pathname.slice(7));
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try {
       return await api(request, env, url);
@@ -137,6 +129,7 @@ async function api(request, env, url) {
   }
   if ((x = ruta.match(/^\/api\/panel\/pedidos\/(SR-[\w-]+)\/pagos$/)) && m === "POST") { puede("finanzas"); return registrarPago(request, env, yo, x[1]); }
 
+  if (ruta === "/api/panel/fotos" && m === "POST") { puede("productos:editar"); return subirFoto(request, env); }
   if (ruta === "/api/panel/productos" && m === "GET") { puede("productos"); return listarProductosPanel(env); }
   if (ruta === "/api/panel/productos" && m === "POST") { puede("productos:editar"); return guardarProducto(request, env, null); }
   if ((x = ruta.match(/^\/api\/panel\/productos\/(\d+)$/))) {
@@ -439,6 +432,34 @@ async function ocultarProducto(env, id) {
   const r = await env.DB.prepare("UPDATE productos SET publicado = 0, actualizado = ? WHERE id = ?").bind(ahora(), id).run();
   if (!r.meta.changes) falla(404, "Producto no encontrado.");
   return json({ ok: true });
+}
+
+/* ---------- Fotos (R2) ---------- */
+const TIPOS_FOTO = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const MAX_FOTO = 6 * 1024 * 1024;
+
+async function subirFoto(request, env) {
+  const tipo = (request.headers.get("content-type") || "").split(";")[0].trim();
+  if (!TIPOS_FOTO[tipo]) falla(415, "La foto debe ser JPG, PNG o WebP.");
+  if (Number(request.headers.get("content-length") || 0) > MAX_FOTO) falla(413, "La foto es muy pesada (máximo 6 MB).");
+  const datos = await request.arrayBuffer();
+  if (!datos.byteLength) falla(400, "No llegó la foto.");
+  if (datos.byteLength > MAX_FOTO) falla(413, "La foto es muy pesada (máximo 6 MB).");
+  const id = [...aleatorio(8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const clave = `${Date.now().toString(36)}-${id}.${TIPOS_FOTO[tipo]}`;
+  await env.FOTOS.put(clave, datos, { httpMetadata: { contentType: tipo, cacheControl: "public, max-age=31536000, immutable" } });
+  return json({ url: `/fotos/${clave}` }, 201);
+}
+
+async function servirFoto(request, env, clave) {
+  if (!/^[a-z0-9]+-[a-f0-9]{16}\.(jpg|png|webp)$/.test(clave)) return new Response("No encontrado", { status: 404 });
+  const obj = await env.FOTOS.get(clave, { onlyIf: request.headers });
+  if (!obj) return new Response("No encontrado", { status: 404 });
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set("etag", obj.httpEtag);
+  if (!("body" in obj) || !obj.body) return new Response(null, { status: 304, headers });
+  return new Response(obj.body, { headers });
 }
 
 /* ---------- Finanzas (panel, solo dueño) ---------- */

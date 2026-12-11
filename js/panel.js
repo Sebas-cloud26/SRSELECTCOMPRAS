@@ -424,8 +424,8 @@
         <div class="campo"><label for="pTallas">Tallas</label><input id="pTallas" value="${esc(tallasTxt)}" placeholder="S:2, M:1, L:encargo"></div>
       </div>
       <p class="pista">Tallas: talla y unidades en Colombia (S:2). Si no hay, escribe <b>encargo</b> o <b>pronto</b> (L:encargo).</p>
-      <div class="campo"><label for="pFotos">Fotos (una dirección por línea)</label><textarea id="pFotos" rows="2" style="padding:10px 12px" placeholder="https://…">${esc(d.fotos.join("\n"))}</textarea></div>
-      <p class="pista">Subir fotos desde el celular se activa cuando se encienda R2 en Cloudflare. Por ahora pega la dirección de la foto.</p>
+      <div class="fotos-p" id="fotosP"></div>
+      <p class="pista" id="pistaFotos">Toca <b>+ Fotos</b> para subir desde el celular o el computador. La primera es la principal; toca una foto para quitarla.</p>
       <label class="interr"><input type="checkbox" id="pDest" ${d.destacado ? "checked" : ""}><span>Destacado (aparece primero)</span></label>
       <label class="interr"><input type="checkbox" id="pPub" ${d.publicado ? "checked" : ""}><span>Publicado en la tienda</span></label>
       <p class="error" id="errFicha" hidden></p>
@@ -434,6 +434,25 @@
       </div>
     </form>`);
     $("#pNombre", modal).focus();
+
+    let fotos = [...d.fotos];
+    let subiendo = 0;
+    const pintarFotos = () => {
+      $("#fotosP", modal).innerHTML = fotos.map((f, i) => `<img src="${esc(f)}" alt="Foto ${i + 1}" data-quitar="${i}" title="Quitar foto" style="cursor:pointer">`).join("") +
+        `<label class="fotos-p__mas"><input type="file" accept="image/*" multiple hidden id="subirFoto"><span>${subiendo ? "Subiendo…" : "+ Fotos"}</span></label>`;
+      $$("[data-quitar]", modal).forEach((img) => img.addEventListener("click", () => {
+        if (confirm("¿Quitar esta foto del producto?")) { fotos.splice(Number(img.dataset.quitar), 1); pintarFotos(); }
+      }));
+      $("#subirFoto", modal).addEventListener("change", (e) => {
+        [...e.target.files].slice(0, 12 - fotos.length).forEach(async (file) => {
+          subiendo++; pintarFotos();
+          try { fotos.push(await subirFoto(file)); }
+          catch (x) { aviso(x.message); }
+          subiendo--; pintarFotos();
+        });
+      });
+    };
+    pintarFotos();
 
     $("form", modal).addEventListener("submit", (e) => {
       e.preventDefault();
@@ -448,18 +467,41 @@
         const datos = {
           nombre: val("#pNombre"), marca: val("#pMarca"), categoria: val("#pCat"), genero: $("#pGen", modal).value,
           precio: numero(val("#pPrecio")), descripcion: d.descripcion || "", tallas,
-          fotos: val("#pFotos").split(/\s+/).filter(Boolean),
+          fotos,
           destacado: $("#pDest", modal).checked, publicado: $("#pPub", modal).checked,
         };
         if (!datos.nombre || !datos.marca || !datos.categoria) throw new Error("Completa nombre, marca y categoría.");
         if (!datos.precio) throw new Error("Escribe el precio.");
         if (!tallas.length) throw new Error("Escribe al menos una talla (por ejemplo Única:1).");
+        if (subiendo) throw new Error("Espera a que terminen de subir las fotos.");
         await api(nuevo ? "productos" : "productos/" + p.id, nuevo ? "POST" : "PUT", datos);
         cerrar();
         aviso(nuevo ? "Producto publicado" : "Cambios guardados");
         recargar();
       });
     });
+  }
+
+  // Reduce la foto (máx. 1600 px) y la sube al servidor. Devuelve su dirección.
+  async function subirFoto(file) {
+    const img = await new Promise((ok, mal) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => mal(new Error("No se pudo leer la foto."));
+      i.src = URL.createObjectURL(file);
+    });
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(img.src);
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+    let r;
+    try { r = await fetch("/api/panel/fotos", { method: "POST", headers: { "content-type": "image/jpeg" }, body: blob, credentials: "same-origin" }); }
+    catch (e) { throw new Error("Sin conexión. No se subió la foto."); }
+    const res = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(res.error || "No se pudo subir la foto.");
+    return res.url;
   }
 
   /* ---------- Finanzas ---------- */

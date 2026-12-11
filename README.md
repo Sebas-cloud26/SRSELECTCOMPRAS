@@ -43,5 +43,5 @@ Comandos (desde la carpeta del proyecto):
 npx wrangler dev                                        # probar en el computador
 npx wrangler d1 migrations apply srselect-db --remote   # aplicar tablas nuevas
 node scripts/crear-usuario.mjs ana "Ana" vendedor > u.sql && npx wrangler d1 execute srselect-db --remote --file u.sql
-npx wrangler deploy                                     # publicar
+npx wrangler deploy                                     # publicar a mano (normalmente se publica solo desde GitHub)
 ```
