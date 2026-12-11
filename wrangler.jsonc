@@ -1,0 +1,11 @@
+// Configuración de Cloudflare para SR Select Shop.
+// Por ahora publica la tienda como archivos (HTML, CSS, JS, fotos y videos).
+// En la fase 1 aquí se agregan la base de datos (D1) y el almacenamiento de fotos (R2).
+{
+  "name": "srselectshop",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": ".",
+    "not_found_handling": "404-page"
+  }
+}
