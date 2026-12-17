@@ -25,6 +25,8 @@
   const waLink = (msg) => `https://wa.me/${C.whatsapp}?text=${encodeURIComponent(msg)}`;
   const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   const leer = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+  // @usuario de Instagram con las rayas al piso pegadas (sin espacio entre ellas)
+  const igUsuario = () => "@" + esc(C.instagram).replace(/_+/g, (r) => `<span class="raya">${r}</span>`);
   const porId = (id) => P.find((p) => p.id === Number(id));
   const estadoProducto = (p) =>
     p.tallas.some((t) => t.e === "disponible") ? "disponible" : p.tallas.some((t) => t.e === "pronto") ? "pronto" : "encargo";
@@ -187,7 +189,7 @@
   $("#pieWa").textContent = C.whatsappVisible;
   $("#pieCorreo").textContent = C.correo;
   $("#pieIg").href = `https://instagram.com/${C.instagram}`;
-  $("#pieIg").textContent = "Instagram @" + C.instagram;
+  $("#pieIg").innerHTML = "Instagram " + igUsuario();
   $("#anio").textContent = new Date().getFullYear();
 
   /* ---------- Barra de anuncios ---------- */
@@ -353,7 +355,7 @@
       ${testis}
       <section class="sec ig"><div class="in">
         <p class="eti">Síguenos</p>
-        <a class="usuario" href="https://instagram.com/${esc(C.instagram)}" target="_blank" rel="noopener">@${esc(C.instagram)}</a>
+        <a class="usuario" href="https://instagram.com/${esc(C.instagram)}" target="_blank" rel="noopener">${igUsuario()}</a>
         <p class="sub" style="margin-inline:auto">Novedades, llegadas y encargos todas las semanas.</p>
       </div></section>`;
   }
