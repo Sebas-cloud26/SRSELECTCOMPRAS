@@ -4,6 +4,7 @@
    - /api/pedidos           crear pedido desde la tienda (público)
    - /api/panel/...         panel del equipo (requiere sesión)
    - /fotos/...             fotos subidas desde el panel (guardadas en R2)
+   - /api/inventario.csv    inventario para Google Sheets (requiere ?clave=INVENTARIO_CLAVE)
    Todo lo demás son los archivos de la tienda (HTML, CSS, JS, fotos, videos).
    ========================================================= */
 
@@ -107,6 +108,7 @@ async function api(request, env, url, ctx) {
   // Público
   if (ruta === "/api/tienda" && m === "GET") return tienda(env);
   if (ruta === "/api/pedidos" && m === "POST") return crearPedido(request, env, ctx);
+  if (ruta === "/api/inventario.csv" && m === "GET") return inventarioCsv(env, url);
 
   // Sesión
   if (ruta === "/api/panel/entrar" && m === "POST") return entrar(request, env, url);
@@ -164,7 +166,7 @@ async function limitar(limitador, request, mensaje) {
 async function cargarProductos(env, soloPublicados) {
   const filtro = soloPublicados ? "WHERE publicado = 1" : "";
   const [prods, tallas, fotos] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, nombre, marca, genero, categoria, precio, descripcion, destacado, publicado FROM productos ${filtro} ORDER BY destacado DESC, id DESC`),
+    env.DB.prepare(`SELECT id, codigo, nombre, marca, genero, categoria, color, precio, costo, ref_marca, nota, descripcion, destacado, publicado FROM productos ${filtro} ORDER BY destacado DESC, id DESC`),
     env.DB.prepare("SELECT producto_id, talla, estado, stock FROM producto_tallas ORDER BY producto_id, orden, id"),
     env.DB.prepare("SELECT producto_id, url FROM producto_fotos ORDER BY producto_id, orden, id"),
   ]);
@@ -177,7 +179,11 @@ async function cargarProductos(env, soloPublicados) {
 async function tienda(env) {
   const [productos, cfg] = await Promise.all([cargarProductos(env, true), configuracion(env)]);
   // La tienda no necesita saber cuántas unidades exactas hay
-  for (const p of productos) { delete p.publicado; p.tallas = p.tallas.map(({ t, e }) => ({ t, e })); }
+  // ni los datos internos (código, costo, referencia, nota)
+  for (const p of productos) {
+    for (const k of ["publicado", "codigo", "costo", "ref_marca", "nota", "color"]) delete p[k];
+    p.tallas = p.tallas.map(({ t, e }) => ({ t, e }));
+  }
   return json({ productos, config: cfg }, 200, { "cache-control": "public, max-age=30" });
 }
 
@@ -217,7 +223,7 @@ async function crearPedido(request, env, ctx) {
   if (!ids.length) falla(400, "Tu carrito está vacío.");
   const marcas = ids.map(() => "?").join(",");
   const [prods, tallas] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, nombre, marca, precio FROM productos WHERE publicado = 1 AND id IN (${marcas})`).bind(...ids),
+    env.DB.prepare(`SELECT id, codigo, nombre, marca, precio FROM productos WHERE publicado = 1 AND id IN (${marcas})`).bind(...ids),
     env.DB.prepare(`SELECT producto_id, talla, estado FROM producto_tallas WHERE producto_id IN (${marcas})`).bind(...ids),
   ]);
   const P = new Map(prods.results.map((p) => [p.id, p]));
@@ -232,7 +238,7 @@ async function crearPedido(request, env, ctx) {
     const estado = T.get(`${p.id}|${talla}`);
     if (!estado) falla(409, `La talla ${talla} de ${p.nombre} ya no está disponible.`);
     if (!(cant >= 1 && cant <= (cfg.maxUnidades || 10))) falla(400, "Revisa las cantidades.");
-    items.push({ producto_id: p.id, marca: p.marca, nombre: p.nombre, talla, estado, precio: p.precio, cantidad: cant });
+    items.push({ producto_id: p.id, codigo: p.codigo, marca: p.marca, nombre: p.nombre, talla, estado, precio: p.precio, cantidad: cant });
   }
 
   const subtotal = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
@@ -253,8 +259,8 @@ async function crearPedido(request, env, ctx) {
         subtotal, envio, abono, cfg.abonoPorcentaje, total, ahora(), ipHash).first();
       await env.DB.batch([
         ...items.map((i) => env.DB.prepare(
-          "INSERT INTO pedido_items (pedido_id, producto_id, marca, nombre, talla, estado, precio, cantidad) VALUES (?,?,?,?,?,?,?,?)"
-        ).bind(fila.id, i.producto_id, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad)),
+          "INSERT INTO pedido_items (pedido_id, producto_id, codigo, marca, nombre, talla, estado, precio, cantidad) VALUES (?,?,?,?,?,?,?,?,?)"
+        ).bind(fila.id, i.producto_id, i.codigo || null, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad)),
         env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado) VALUES (?, 'pendiente')").bind(fila.id),
       ]);
       ctx?.waitUntil(avisarPedido(env, { ref, cliente, items, subtotal, envio, abono, total }).catch((e) => console.error("correo", e)));
@@ -275,7 +281,7 @@ const b64utf8 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)))
 async function avisarPedido(env, p) {
   if (!env.CORREO || !env.CORREO_DESDE || !env.CORREO_PARA) return;
   const { EmailMessage } = await import("cloudflare:email");
-  const lineas = p.items.map((i) => `- ${i.cantidad} x ${i.marca} ${i.nombre} (talla ${i.talla}, ${i.estado}) ${pesosTxt(i.precio * i.cantidad)}`);
+  const lineas = p.items.map((i) => `- ${i.cantidad} x ${i.codigo ? `[${i.codigo}-${i.talla}] ` : ""}${i.marca} ${i.nombre} (talla ${i.talla}, ${i.estado}) ${pesosTxt(i.precio * i.cantidad)}`);
   const texto = [
     `Nuevo pedido ${p.ref}`, "",
     ...lineas, "",
@@ -450,8 +456,59 @@ async function registrarPago(request, env, yo, ref) {
   return verPedido(env, ref);
 }
 
+/* ---------- Códigos internos (HB001) ----------
+   2 letras de la marca + número consecutivo por marca. Se asigna al crear el producto y no cambia. */
+const PREFIJOS = {
+  "hugo boss": "HB", "boss": "HB", "nike": "NK", "adidas": "AD", "michael kors": "MK", "karl lagerfeld": "KL",
+  "coach": "CO", "nautica": "NA", "puma": "PU", "guess": "GU", "calvin klein": "CK", "tommy hilfiger": "TH",
+  "under armour": "UA", "us polo": "UP", "u.s. polo assn.": "UP", "us polo assn": "UP", "apple": "AP", "samsung": "SA",
+};
+function prefijoMarca(marca) {
+  const limpia = marca.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  if (PREFIJOS[limpia]) return PREFIJOS[limpia];
+  const palabras = limpia.replace(/[^a-z ]/g, "").split(/\s+/).filter(Boolean);
+  const p = palabras.length > 1 ? palabras[0][0] + palabras[1][0] : (palabras[0] || "xx").slice(0, 2);
+  return p.padEnd(2, "X").toUpperCase();
+}
+async function ponerCodigo(env, id, marca) {
+  const pre = prefijoMarca(marca);
+  for (let intento = 0; intento < 5; intento++) {
+    const { results } = await env.DB.prepare("SELECT codigo FROM productos WHERE codigo LIKE ?").bind(pre + "%").all();
+    const max = results.reduce((m, r) => { const x = r.codigo.match(/^[A-Z]{2}(\d+)$/); return x ? Math.max(m, Number(x[1])) : m; }, 0);
+    const codigo = pre + String(max + 1 + intento).padStart(3, "0");
+    try { await env.DB.prepare("UPDATE productos SET codigo = ? WHERE id = ? AND codigo IS NULL").bind(codigo, id).run(); return codigo; }
+    catch (e) { if (!String(e.message).includes("UNIQUE")) throw e; }
+  }
+}
+async function asegurarCodigos(env) {
+  const { results } = await env.DB.prepare("SELECT id, marca FROM productos WHERE codigo IS NULL ORDER BY id").all();
+  for (const p of results) await ponerCodigo(env, p.id, p.marca);
+}
+
+/* ---------- Inventario para Google Sheets ----------
+   Una fila por talla. Sheets lo lee con =IMPORTDATA("https://srselectshop.com/api/inventario.csv?clave=...") */
+async function inventarioCsv(env, url) {
+  const clave = url.searchParams.get("clave") || "";
+  if (!env.INVENTARIO_CLAVE || clave.length !== env.INVENTARIO_CLAVE.length || (await sha256(clave)) !== (await sha256(env.INVENTARIO_CLAVE))) falla(403, "Clave no válida.");
+  await asegurarCodigos(env);
+  const productos = (await cargarProductos(env, false)).sort((a, b) => (a.codigo || "").localeCompare(b.codigo || ""));
+  const ESTADO = { disponible: "En Colombia", encargo: "Por encargo", pronto: "Llega pronto" };
+  const filas = [["Código", "Código y talla", "Producto", "Marca", "Categoría", "Color", "Para", "Talla", "Disponibilidad",
+    "Unidades en Colombia", "Precio", "Costo", "Ganancia por unidad", "Valor en precio", "Valor en costo", "Ref. etiqueta", "Nota interna", "En la tienda"]];
+  for (const p of productos) for (const t of p.tallas) {
+    const uds = t.e === "disponible" ? t.stock : 0;
+    filas.push([p.codigo, `${p.codigo}-${t.t}`, p.nombre, p.marca, p.categoria, p.color, p.genero, t.t, ESTADO[t.e] || t.e,
+      uds, p.precio, p.costo || "", p.costo ? p.precio - p.costo : "", uds * p.precio, p.costo ? uds * p.costo : "",
+      p.ref_marca, p.nota, p.publicado ? "Sí" : "Oculto"]);
+  }
+  const celda = (v) => { const s = String(v ?? ""); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const csv = filas.map((f) => f.map(celda).join(",")).join("\r\n");
+  return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
+}
+
 /* ---------- Productos (panel) ---------- */
 async function listarProductosPanel(env) {
+  await asegurarCodigos(env);
   return json({ productos: await cargarProductos(env, false) });
 }
 
@@ -460,6 +517,7 @@ function leerProducto(d) {
     nombre: texto(d.nombre, 120), marca: texto(d.marca, 60), categoria: texto(d.categoria, 60),
     genero: GENEROS.includes(d.genero) ? d.genero : falla(400, "Elige para quién es (mujer, hombre o unisex)."),
     precio: entero(d.precio), descripcion: texto(d.descripcion, 2000),
+    color: texto(d.color, 40), ref_marca: texto(d.ref_marca, 60), nota: texto(d.nota, 500), costo: Math.max(0, entero(d.costo) || 0),
     destacado: d.destacado ? 1 : 0, publicado: d.publicado === false ? 0 : 1,
   };
   if (!p.nombre || !p.marca || !p.categoria) falla(400, "Completa nombre, marca y categoría.");
@@ -478,13 +536,14 @@ async function guardarProducto(request, env, id) {
   const { p, tallas, fotos } = leerProducto(await cuerpo(request));
   if (id === null) {
     const fila = await env.DB.prepare(
-      "INSERT INTO productos (nombre, marca, genero, categoria, precio, descripcion, destacado, publicado) VALUES (?,?,?,?,?,?,?,?) RETURNING id"
-    ).bind(p.nombre, p.marca, p.genero, p.categoria, p.precio, p.descripcion, p.destacado, p.publicado).first();
+      "INSERT INTO productos (nombre, marca, genero, categoria, precio, descripcion, destacado, publicado, color, ref_marca, nota, costo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id"
+    ).bind(p.nombre, p.marca, p.genero, p.categoria, p.precio, p.descripcion, p.destacado, p.publicado, p.color, p.ref_marca, p.nota, p.costo).first();
     id = fila.id;
+    await ponerCodigo(env, id, p.marca);
   } else {
     const r = await env.DB.prepare(
-      "UPDATE productos SET nombre=?, marca=?, genero=?, categoria=?, precio=?, descripcion=?, destacado=?, publicado=?, actualizado=? WHERE id=?"
-    ).bind(p.nombre, p.marca, p.genero, p.categoria, p.precio, p.descripcion, p.destacado, p.publicado, ahora(), id).run();
+      "UPDATE productos SET nombre=?, marca=?, genero=?, categoria=?, precio=?, descripcion=?, destacado=?, publicado=?, color=?, ref_marca=?, nota=?, costo=?, actualizado=? WHERE id=?"
+    ).bind(p.nombre, p.marca, p.genero, p.categoria, p.precio, p.descripcion, p.destacado, p.publicado, p.color, p.ref_marca, p.nota, p.costo, ahora(), id).run();
     if (!r.meta.changes) falla(404, "Producto no encontrado.");
   }
   await env.DB.batch([

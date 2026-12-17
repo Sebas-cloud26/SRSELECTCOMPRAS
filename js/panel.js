@@ -269,7 +269,7 @@
       <tbody>${lista.map((p) => `<tr>
           <td data-t="Pedido"><a href="#pedido-${esc(p.ref)}" data-ver-pedido="${esc(p.ref)}"><b>${esc(p.ref)}</b></a><small>${fechaCorta(p.creado)}</small></td>
           <td data-t="Cliente">${esc(p.cliente_nombre)}<small>${esc(p.ciudad)}</small></td>
-          <td data-t="Productos">${p.items.map((i) => `<div>${i.cantidad} × ${esc(i.marca + " " + i.nombre)} <small>Talla ${esc(i.talla)} · ${esc(ESTADO_TALLA[i.estado] || i.estado)}</small></div>`).join("")}</td>
+          <td data-t="Productos">${p.items.map((i) => `<div>${i.cantidad} × ${i.codigo ? `<b class="codigo">${esc(i.codigo + "-" + i.talla)}</b> ` : ""}${esc(i.marca + " " + i.nombre)} <small>Talla ${esc(i.talla)} · ${esc(ESTADO_TALLA[i.estado] || i.estado)}</small></div>`).join("")}</td>
           <td data-t="Total" class="num">${pesos(p.total)}<small>Abono ${pesos(p.abono)}</small></td>
           <td data-t="Pagado" class="num">${pesos(p.pagado)}</td>
           <td data-t="Estado">${editable && puede("pedidos:editar")
@@ -336,7 +336,7 @@
         <div>${esc(p.direccion)}<br>${esc(p.ciudad)}</div>
       </div>
       <div class="tabla-envoltura"><table class="tabla"><thead><tr><th>Producto</th><th>Talla</th><th class="num">Cant.</th><th class="num">Valor</th></tr></thead>
-        <tbody>${p.items.map((i) => `<tr><td data-t="Producto">${esc(i.marca + " " + i.nombre)}<small>${esc(ESTADO_TALLA[i.estado] || i.estado)}</small></td><td data-t="Talla">${esc(i.talla)}</td>
+        <tbody>${p.items.map((i) => `<tr><td data-t="Producto">${i.codigo ? `<b class="codigo">${esc(i.codigo + "-" + i.talla)}</b> ` : ""}${esc(i.marca + " " + i.nombre)}<small>${esc(ESTADO_TALLA[i.estado] || i.estado)}</small></td><td data-t="Talla">${esc(i.talla)}</td>
           <td data-t="Cant." class="num">${i.cantidad}</td><td data-t="Valor" class="num">${pesos(i.precio * i.cantidad)}</td></tr>`).join("")}
         <tr><td colspan="3">Envío</td><td class="num">${p.envio ? pesos(p.envio) : "Gratis"}</td></tr>
         <tr><td colspan="3"><b>Total</b> · abono ${p.abono_porcentaje}% ${pesos(p.abono)}</td><td class="num"><b>${pesos(p.total)}</b></td></tr>
@@ -390,15 +390,15 @@
 
   function vInventario() {
     const q = buscarInv.toLowerCase();
-    const lista = D.productos.filter((p) => !q || `${p.nombre} ${p.marca} ${p.categoria}`.toLowerCase().includes(q));
+    const lista = D.productos.filter((p) => !q || `${p.codigo || ""} ${p.nombre} ${p.marca} ${p.categoria} ${p.color || ""} ${p.ref_marca || ""}`.toLowerCase().includes(q));
     const editar = puede("productos:editar");
     return cabeza("Inventario", "Lo que guardes aquí se ve de inmediato en la tienda", editar ? `<button class="btn btn--negro" id="nuevoProd">+ Agregar producto</button>` : "") +
-      `<div class="buscar-p"><input type="search" id="buscarInv" placeholder="Buscar por nombre, marca o categoría" value="${esc(buscarInv)}" aria-label="Buscar producto"></div>
+      `<div class="buscar-p"><input type="search" id="buscarInv" placeholder="Buscar por código, nombre, marca o color" value="${esc(buscarInv)}" aria-label="Buscar producto"></div>
       <div class="inv">${lista.map((p) => {
         const uds = p.tallas.reduce((a, t) => a + (t.e === "disponible" ? t.stock : 0), 0);
         return `<article class="inv__item" ${p.publicado ? "" : 'style="opacity:.55"'}>
           <div class="inv__foto">${miniFoto(p)}</div>
-          <div class="inv__info"><small>${esc(p.marca)} · ${esc(p.categoria)}${p.publicado ? "" : " · OCULTO"}</small><b>${esc(p.nombre)}</b><span>${pesos(p.precio)}</span></div>
+          <div class="inv__info"><small><b class="codigo">${esc(p.codigo || "")}</b> ${esc(p.marca)} · ${esc(p.categoria)}${p.color ? " · " + esc(p.color) : ""}${p.publicado ? "" : " · OCULTO"}</small><b>${esc(p.nombre)}</b><span>${pesos(p.precio)}${p.costo ? ` <small>· costo ${pesos(p.costo)}</small>` : ""}</span></div>
           <div class="inv__tallas">${p.tallas.map((t) => `<span class="talla-p talla-p--${t.e}" title="${esc(ESTADO_TALLA[t.e])}">${esc(t.t)}${t.e === "disponible" ? ` · ${t.stock}` : ""}</span>`).join("")}</div>
           <div class="inv__uds"><b>${uds}</b><small>en Colombia</small></div>
           ${editar ? `<button class="btn btn--linea inv__edit" data-edit="${p.id}">Editar</button>` : ""}
@@ -421,9 +421,9 @@
 
   function abrirFicha(p) {
     const nuevo = !p;
-    const d = p || { nombre: "", marca: "", categoria: "", genero: "mujer", precio: "", descripcion: "", tallas: [], fotos: [], destacado: false, publicado: true };
+    const d = p || { nombre: "", marca: "", categoria: "", genero: "mujer", precio: "", costo: "", color: "", ref_marca: "", nota: "", descripcion: "", tallas: [], fotos: [], destacado: false, publicado: true };
     const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
-      <div class="modal__cab"><h2>${nuevo ? "Agregar producto" : "Editar producto"}</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
+      <div class="modal__cab"><h2>${nuevo ? "Agregar producto" : "Editar producto"}${!nuevo && d.codigo ? ` <span class="codigo">${esc(d.codigo)}</span>` : ""}</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
       <div class="rejilla-2">
         <div class="campo"><label for="pNombre">Nombre</label><input id="pNombre" value="${esc(d.nombre)}" required></div>
         <div class="campo"><label for="pMarca">Marca</label><input id="pMarca" list="listaMarcas" value="${esc(d.marca)}" required>
@@ -431,8 +431,14 @@
         <div class="campo"><label for="pCat">Categoría</label><input id="pCat" list="listaCats" value="${esc(d.categoria)}" required>
           <datalist id="listaCats">${[...new Set(D.productos.map((x) => x.categoria))].map((c) => `<option value="${esc(c)}">`).join("")}</datalist></div>
         <div class="campo"><label for="pGen">Para</label><select id="pGen">${["mujer", "hombre", "unisex"].map((g) => `<option ${g === d.genero ? "selected" : ""}>${g}</option>`).join("")}</select></div>
-        <div class="campo"><label for="pPrecio">Precio (COP)</label><input id="pPrecio" inputmode="numeric" value="${esc(d.precio)}" required></div>
+        <div class="campo"><label for="pColor">Color</label><input id="pColor" list="listaColores" value="${esc(d.color || "")}" placeholder="Blanco">
+          <datalist id="listaColores">${["Blanco", "Negro", "Azul oscuro", "Azul", "Gris", "Beige", "Café", "Verde", "Rojo", "Rosado"].map((c) => `<option value="${c}">`).join("")}</datalist></div>
+        <div class="campo"><label for="pPrecio">Precio de venta (COP)</label><input id="pPrecio" inputmode="numeric" value="${esc(d.precio)}" required></div>
+        <div class="campo"><label for="pCosto">Costo por unidad (COP) <small>· interno</small></label><input id="pCosto" inputmode="numeric" value="${esc(d.costo || "")}" placeholder="Opcional"></div>
+        <div class="campo"><label for="pRef">Ref. de la etiqueta <small>· interno</small></label><input id="pRef" value="${esc(d.ref_marca || "")}" placeholder="Opcional"></div>
+        <div class="campo"><label for="pNota">Nota interna <small>· el cliente no la ve</small></label><input id="pNota" value="${esc(d.nota || "")}" placeholder="Ej. cuello V, logo bordado"></div>
       </div>
+      <p class="pista">${nuevo ? "El código interno (ej. HB001) se crea solo al guardar." : `Código interno: <b>${esc(d.codigo || "")}</b>. Cada talla se identifica como ${esc(d.codigo || "")}-TALLA (ej. ${esc(d.codigo || "")}-M).`}</p>
       <fieldset class="tallas-ed">
         <legend>Tallas</legend>
         <div class="tallas-ed__rapidas" aria-label="Agregar talla">${TALLAS_RAPIDAS.map((t) => `<button type="button" data-rapida="${esc(t)}">${esc(t)}</button>`).join("")}<button type="button" data-rapida="">+ Otra</button></div>
@@ -509,7 +515,8 @@
         if (new Set(listas.map((t) => t.t.toLowerCase())).size !== listas.length) throw new Error("Hay tallas repetidas.");
         const datos = {
           nombre: val("#pNombre"), marca: val("#pMarca"), categoria: val("#pCat"), genero: $("#pGen", modal).value,
-          precio: numero(val("#pPrecio")), descripcion: d.descripcion || "", tallas: listas,
+          precio: numero(val("#pPrecio")), costo: numero(val("#pCosto")) || 0, color: val("#pColor"), ref_marca: val("#pRef"), nota: val("#pNota"),
+          descripcion: d.descripcion || "", tallas: listas,
           fotos,
           destacado: $("#pDest", modal).checked, publicado: $("#pPub", modal).checked,
         };
