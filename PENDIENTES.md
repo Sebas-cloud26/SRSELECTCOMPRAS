@@ -29,6 +29,8 @@
 - ✅ Aviso por correo de pedido nuevo (pedidos@srselectshop.com → ventas.srselect@gmail.com).
 - ✅ Stock automático: se descuenta al salir de "Esperando abono" y se devuelve si se cancela.
 - ✅ Anti-spam en pedidos: límite por minuto y por hora por conexión, campo trampa para robots, límite de intentos de ingreso al panel.
+- ✅ Códigos internos por referencia (HB001, HB001-M), costo, color, ref. de etiqueta y nota interna.
+- ✅ Google Sheets "Inventario SR Select" conectado a la tienda (resumen y conteo físico).
 - Panel real: pedidos que llegan solos, inventario y fotos que se publican en la tienda, cambiar videos y banners.
 - Roles reales del equipo (dueño, ventas, bodega).
 - Correo ventas@srselectshop.com (Email Routing de Cloudflare → Gmail).

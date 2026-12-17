@@ -35,6 +35,8 @@ Tablas: `productos`, `producto_tallas`, `producto_fotos`, `pedidos`, `pedido_ite
 
 - La tienda lee el catálogo de `/api/tienda`. Si el servidor no responde usa `js/productos.js`.
 - Los pedidos se guardan en `/api/pedidos`; el servidor calcula precios, envío y abono (no confía en el navegador).
+- Cada producto tiene un código interno corto (2 letras de la marca + número: `HB001`; por talla `HB001-M`). Se crea solo y no cambia.
+- Google Sheets "Inventario SR Select" lee `/api/inventario.csv?clave=...` con `IMPORTDATA`. La clave es el secreto `INVENTARIO_CLAVE` del Worker (si se cambia, hay que cambiarla también en la celda A1 de la hoja Inventario).
 - El panel usa `/api/panel/...` con sesión segura (cookie HttpOnly, contraseñas PBKDF2, bloqueo tras 5 intentos).
 
 Comandos (desde la carpeta del proyecto):
