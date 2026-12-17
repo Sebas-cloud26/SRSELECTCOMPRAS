@@ -86,7 +86,7 @@ window.SR_CONFIG = {
   // FAVORITOS DE LA SEMANA: escribe los números (id) de los productos que quieres mostrar
   favoritos: {
     titulo: "Favoritos de la semana", subtitulo: "Lo más pedido por nuestros clientes",
-    boton: "Ver catálogo", ir: {}, productos: [5, 3, 6, 1, 2, 7, 10, 11],
+    boton: "Ver catálogo", ir: {}, productos: [],  // se eligen desde el panel
   },
 
   // Videos de la página de inicio

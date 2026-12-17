@@ -217,7 +217,7 @@
   let temporizadorHero = null;
 
   function vInicio() {
-    const destacados = P.filter((p) => p.destacado).slice(0, 8);
+    const destacados = (P.some((p) => p.destacado) ? P.filter((p) => p.destacado) : P).slice(0, 8);
     const slides = C.hero.map((h, i) => {
       const media = h.video
         ? `<div class="hero__clip"><video src="${esc(h.video)}" poster="${esc(h.imagen || "")}" muted playsinline preload="${i === 0 ? "auto" : "metadata"}"></video></div>`
@@ -320,12 +320,12 @@
       <section class="marcas" aria-label="Marcas"><div class="marcas__pista">${pista}</div></section>
       ${campanas}
 
-      <section class="sec"><div class="in">
+      ${destacados.length ? `<section class="sec"><div class="in">
         <div class="sec__cab"><div><p class="eti">Listo para enviar</p><h2 class="titulo">Entrega inmediata</h2>
           <p class="sub">Productos en Colombia, listos para despachar. Los marcados “Por encargo” los traemos para ti.</p></div>
           <a href="#catalogo" data-ir="${ir({})}">Ver todo</a></div>
         <div class="rejilla">${destacados.map(tarjeta).join("")}</div>
-      </div></section>
+      </div></section>` : ""}
       ${conoce}
       ${favoritos}
 
@@ -428,7 +428,6 @@
           </select>
           <input type="search" data-f="q" value="${esc(filtro.q)}" placeholder="Buscar" aria-label="Buscar en el catálogo">
         </div>
-        <p class="nota-ej">Catálogo de ejemplo: los productos, precios y fotos reales se cargarán desde el panel del equipo.</p>
         <p class="conteo" id="conteo"></p>
         <div class="rejilla" id="resultados" style="padding-bottom:90px"></div>
       </div>`;
@@ -442,10 +441,27 @@
       (!filtro.categoria || p.categoria === filtro.categoria) &&
       (!filtro.disp || p.tallas.some((t) => t.e === filtro.disp)) &&
       (!q || `${p.nombre} ${p.marca} ${p.categoria}`.toLowerCase().includes(q)));
-    $("#conteo").textContent = `${lista.length} producto${lista.length === 1 ? "" : "s"}`;
+    const marcaVacia = filtro.marca && !P.some((p) => p.marca === filtro.marca);
+    $("#conteo").textContent = marcaVacia ? "" : `${lista.length} producto${lista.length === 1 ? "" : "s"}`;
+    if (marcaVacia) { $("#resultados").innerHTML = proximamente(filtro.marca); return; }
     $("#resultados").innerHTML = lista.length ? lista.map(tarjeta).join("") :
       `<div class="vacio"><p>No encontramos productos con esos filtros.</p>
        <p>¿Lo quieres de Estados Unidos? <a href="${waLink(MSG_COTIZAR)}" target="_blank" rel="noopener">Te lo cotizamos por WhatsApp</a>.</p></div>`;
+  }
+
+  // Aviso para marcas que todavía no tienen mercancía publicada
+  function proximamente(marca) {
+    const logo = (C.logosMarcas || {})[marca];
+    return `<div class="pronto">
+      ${logo ? `<img class="pronto__logo" src="${esc(logo)}" alt="${esc(marca)}">` : `<p class="pronto__marca">${esc(marca)}</p>`}
+      <p class="eti">Próximamente</p>
+      <h2 class="titulo">Muy pronto disponible</h2>
+      <p>Estamos preparando la nueva colección de ${esc(marca)}. Mientras tanto, te la traemos por encargo desde Estados Unidos.</p>
+      <div class="pronto__acc">
+        <a class="btn btn--negro" href="${waLink(`Hola ${C.nombre}, me interesa algo de ${marca}. ¿Me lo pueden cotizar?`)}" target="_blank" rel="noopener">Cotizar por WhatsApp</a>
+        <a class="btn btn--linea" href="#catalogo" data-ir="${ir({})}">Ver lo disponible</a>
+      </div>
+    </div>`;
   }
 
   function enlazarCatalogo() {

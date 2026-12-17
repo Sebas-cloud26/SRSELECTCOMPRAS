@@ -63,6 +63,8 @@
   const estadoPor = (id) => ESTADOS.find((e) => e.id === id) || ESTADOS[0];
   const etiqueta = (estado) => { const e = estadoPor(estado); return `<span class="eti-est eti-est--${e.tono}">${esc(e.nombre)}</span>`; };
   const ESTADO_TALLA = { disponible: "Entrega inmediata", pronto: "Llega pronto", encargo: "Por encargo" };
+  const ESTADO_TALLA_PANEL = { disponible: "En Colombia", encargo: "Por encargo", pronto: "Llega pronto" };
+  const TALLAS_RAPIDAS = ["Única", "XS", "S", "M", "L", "XL", "XXL"];
 
   let sesion = null;      // { usuario, permisos }
   let D = {};              // datos cargados del servidor por sección
@@ -420,7 +422,6 @@
   function abrirFicha(p) {
     const nuevo = !p;
     const d = p || { nombre: "", marca: "", categoria: "", genero: "mujer", precio: "", descripcion: "", tallas: [], fotos: [], destacado: false, publicado: true };
-    const tallasTxt = d.tallas.map((t) => `${t.t}:${t.e === "disponible" ? t.stock : t.e}`).join(", ");
     const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
       <div class="modal__cab"><h2>${nuevo ? "Agregar producto" : "Editar producto"}</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
       <div class="rejilla-2">
@@ -431,9 +432,13 @@
           <datalist id="listaCats">${[...new Set(D.productos.map((x) => x.categoria))].map((c) => `<option value="${esc(c)}">`).join("")}</datalist></div>
         <div class="campo"><label for="pGen">Para</label><select id="pGen">${["mujer", "hombre", "unisex"].map((g) => `<option ${g === d.genero ? "selected" : ""}>${g}</option>`).join("")}</select></div>
         <div class="campo"><label for="pPrecio">Precio (COP)</label><input id="pPrecio" inputmode="numeric" value="${esc(d.precio)}" required></div>
-        <div class="campo"><label for="pTallas">Tallas</label><input id="pTallas" value="${esc(tallasTxt)}" placeholder="S:2, M:1, L:encargo"></div>
       </div>
-      <p class="pista">Tallas: talla y unidades en Colombia (S:2). Si no hay, escribe <b>encargo</b> o <b>pronto</b> (L:encargo).</p>
+      <fieldset class="tallas-ed">
+        <legend>Tallas</legend>
+        <div class="tallas-ed__rapidas" aria-label="Agregar talla">${TALLAS_RAPIDAS.map((t) => `<button type="button" data-rapida="${esc(t)}">${esc(t)}</button>`).join("")}<button type="button" data-rapida="">+ Otra</button></div>
+        <div id="tallasFilas"></div>
+        <p class="pista">Toca una talla para agregarla. Elige <b>En Colombia</b> y las unidades, o <b>Por encargo</b>.</p>
+      </fieldset>
       <div class="fotos-p" id="fotosP"></div>
       <p class="pista" id="pistaFotos">Toca <b>+ Fotos</b> para subir desde el celular o el computador. La primera es la principal; toca una foto para quitarla.</p>
       <label class="interr"><input type="checkbox" id="pDest" ${d.destacado ? "checked" : ""}><span>Destacado (aparece primero)</span></label>
@@ -464,25 +469,53 @@
     };
     pintarFotos();
 
+    // Tallas: una fila por talla (talla · disponibilidad · unidades)
+    const tallas = d.tallas.map((t) => ({ t: t.t, e: t.e, stock: t.e === "disponible" ? (t.stock || 1) : 1 }));
+    const filas = $("#tallasFilas", modal);
+    const pintarTallas = () => {
+      filas.innerHTML = tallas.length ? tallas.map((t, i) => `<div class="talla-fila" data-i="${i}">
+          <input class="talla-fila__t" value="${esc(t.t)}" placeholder="Talla" aria-label="Talla" maxlength="20">
+          <select class="talla-fila__e" aria-label="Disponibilidad">${Object.entries(ESTADO_TALLA_PANEL).map(([k, v]) => `<option value="${k}"${k === t.e ? " selected" : ""}>${v}</option>`).join("")}</select>
+          <span class="talla-fila__n"${t.e === "disponible" ? "" : " hidden"}>
+            <button type="button" data-n="-1" aria-label="Una unidad menos">−</button><input type="number" min="1" max="999" inputmode="numeric" value="${t.stock}" aria-label="Unidades"><button type="button" data-n="1" aria-label="Una unidad más">+</button>
+          </span>
+          <button type="button" class="talla-fila__x" aria-label="Quitar talla">×</button>
+        </div>`).join("") : `<p class="pista" style="margin:0">Aún no hay tallas. Si es talla única, toca <b>Única</b>.</p>`;
+      $$(".talla-fila", filas).forEach((fila) => {
+        const t = tallas[Number(fila.dataset.i)];
+        $(".talla-fila__t", fila).addEventListener("input", (e) => { t.t = e.target.value; });
+        $(".talla-fila__e", fila).addEventListener("change", (e) => { t.e = e.target.value; $(".talla-fila__n", fila).hidden = t.e !== "disponible"; });
+        const n = $(".talla-fila__n input", fila);
+        n.addEventListener("input", () => { t.stock = Math.max(1, Math.floor(Number(n.value)) || 1); });
+        $$("[data-n]", fila).forEach((b) => b.addEventListener("click", () => { t.stock = Math.max(1, t.stock + Number(b.dataset.n)); n.value = t.stock; }));
+        $(".talla-fila__x", fila).addEventListener("click", () => { tallas.splice(Number(fila.dataset.i), 1); pintarTallas(); });
+      });
+    };
+    $$("[data-rapida]", modal).forEach((b) => b.addEventListener("click", () => {
+      const t = b.dataset.rapida;
+      if (t && tallas.some((x) => x.t.trim().toLowerCase() === t.toLowerCase())) return aviso(`La talla ${t} ya está en la lista.`);
+      tallas.push({ t, e: "disponible", stock: 1 });
+      pintarTallas();
+      if (!t) $$(".talla-fila__t", filas).pop().focus();
+    }));
+    pintarTallas();
+
     $("form", modal).addEventListener("submit", (e) => {
       e.preventDefault();
       enviando(e.target, "#errFicha", async () => {
         const val = (id) => $(id, modal).value.trim();
-        const tallas = val("#pTallas").split(",").map((x) => x.trim()).filter(Boolean).map((x) => {
-          const [t, v = "1"] = x.split(":").map((y) => y.trim());
-          const n = Number(v);
-          if (!Number.isNaN(n) && n > 0) return { t, e: "disponible", stock: n };
-          return { t, e: /pronto/i.test(v) ? "pronto" : "encargo", stock: 0 };
-        });
+        if (tallas.some((t) => !t.t.trim())) throw new Error("Escribe el nombre de cada talla o quita la fila vacía.");
+        const listas = tallas.map((t) => ({ t: t.t.trim(), e: t.e, stock: t.e === "disponible" ? t.stock : 0 }));
+        if (new Set(listas.map((t) => t.t.toLowerCase())).size !== listas.length) throw new Error("Hay tallas repetidas.");
         const datos = {
           nombre: val("#pNombre"), marca: val("#pMarca"), categoria: val("#pCat"), genero: $("#pGen", modal).value,
-          precio: numero(val("#pPrecio")), descripcion: d.descripcion || "", tallas,
+          precio: numero(val("#pPrecio")), descripcion: d.descripcion || "", tallas: listas,
           fotos,
           destacado: $("#pDest", modal).checked, publicado: $("#pPub", modal).checked,
         };
         if (!datos.nombre || !datos.marca || !datos.categoria) throw new Error("Completa nombre, marca y categoría.");
         if (!datos.precio) throw new Error("Escribe el precio.");
-        if (!tallas.length) throw new Error("Escribe al menos una talla (por ejemplo Única:1).");
+        if (!listas.length) throw new Error("Agrega al menos una talla (si es talla única, toca Única).");
         if (subiendo) throw new Error("Espera a que terminen de subir las fotos.");
         await api(nuevo ? "productos" : "productos/" + p.id, nuevo ? "POST" : "PUT", datos);
         cerrar();
