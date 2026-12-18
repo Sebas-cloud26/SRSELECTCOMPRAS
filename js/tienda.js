@@ -84,6 +84,19 @@
     return { bruto, desc, sub: bruto - desc, uds };
   };
   const subtotal = () => valores(carrito).sub;
+  const REGALO = C.regaloValor || 9900;
+  let regalo = leer("sr_regalo", false) === true;
+  let modalidad = leer("sr_modalidad", "50-50") === "total" ? "total" : "50-50";
+  // Todo el cálculo del pedido: descuento, envío, regalo y pago (50-50 o total)
+  const calc = (items, o = {}) => {
+    const v = valores(items);
+    const envio = o.envio ?? costoEnvio(v.sub);
+    const reg = o.regalo ? REGALO : 0;
+    const total = v.sub + envio + reg;
+    const modo = o.modalidad === "total" ? "total" : "50-50";
+    const ab = modo === "total" ? total : abono(v.sub);
+    return { ...v, envio, reg, total, modo, ab, saldo: total - ab };
+  };
   const costoEnvio = (sub) => (C.envioGratisDesde && sub > C.envioGratisDesde ? 0 : C.envio);
 
   function agregar(id, talla, estado, cant) {
@@ -105,7 +118,12 @@
       pie.innerHTML = "";
       return;
     }
-    items.innerHTML = carrito.map((i, n) => {
+    const v0 = valores(carrito), meta = C.envioGratisDesde;
+    const faltaEnvio = meta ? Math.max(1, meta - v0.sub) : 0;
+    const gratis = !meta || v0.sub > meta;
+    const barra = meta ? `<div class="envbar"><p>${gratis ? "🎉 ¡Tienes <b>envío gratis</b>!" : `Te faltan <b>${pesos(faltaEnvio)}</b> para tu <b>envío gratis</b>`}</p>
+      <div class="envbar__t" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round((v0.sub / meta) * 100))}"><i style="width:${Math.min(100, (v0.sub / meta) * 100)}%"></i></div></div>` : "";
+    items.innerHTML = barra + carrito.map((i, n) => {
       const p = porId(i.id);
       return `<div class="c-item">
         <div class="c-item__foto">${foto(p, 72)}</div>
@@ -117,15 +135,20 @@
     const v = valores(carrito), sub = v.sub;
     const falta = DESC_DESDE - v.uds;
     pie.innerHTML = `
+      <div class="regalo"><div><b>¿Es para regalo? ${pesos(REGALO)}</b><small>Lo empacamos como regalo</small></div>
+        <button class="btn btn--linea" data-regalo>${regalo ? "Quitar" : "+ Añadir"}</button></div>
+      ${regalo ? `<div class="linea"><span>Empaque de regalo</span><span>${pesos(REGALO)}</span></div>` : ""}
       ${v.desc ? `<div class="linea linea--desc"><span>Descuento ${DESC_PCT}% (${DESC_DESDE}+ prendas)</span><span>−${pesos(v.desc)}</span></div>`
         : `<p class="c-pista">Agrega ${falta} prenda${falta > 1 ? "s" : ""} más y recibe ${DESC_PCT}% de descuento.</p>`}
       <div class="linea"><span>Subtotal</span><span>${pesos(sub)}</span></div>
-      <div class="linea linea--abono"><span>Sepáralo hoy con el ${C.abonoPorcentaje}%</span><span>${pesos(abono(sub))}</span></div>
+      <div class="linea linea--abono"><span>Pago 50-50: hoy ${C.abonoPorcentaje}%</span><span>${pesos(abono(sub))}</span></div>
+      <p class="c-pista c-pista--gris">El envío se calcula al finalizar. También puedes pagar el total.</p>
       <a class="btn btn--oro btn--ancho" href="#checkout" data-cerrar>Continuar</a>`;
   }
 
   $("#carrito").addEventListener("click", (ev) => {
     const c = ev.target.closest("[data-cant]"), q = ev.target.closest("[data-quitar]");
+    if (ev.target.closest("[data-regalo]")) { regalo = !regalo; guardar("sr_regalo", regalo); actualizarCarrito(); if (location.hash === "#checkout") render(); return; }
     if (c) {
       const i = carrito[c.dataset.cant];
       i.cant = Math.max(0, Math.min(C.maxUnidades, i.cant + Number(c.dataset.d)));
@@ -360,7 +383,7 @@
           <p class="sub" style="color:var(--gris-4)">Lo compramos por ti en Estados Unidos y te lo entregamos en Colombia.</p></div></div>
         <ol class="pasos">
           <li><b>01</b><h3>Eliges</h3><p>Escoge un producto “Por encargo” o envíanos la foto o el link de lo que quieres. Si quieres, lo revisas en vivo por <strong>videollamada</strong> antes de confirmar.</p></li>
-          <li><b>02</b><h3>Separas</h3><p>Pago 50-50: abonas <strong>el ${C.abonoPorcentaje}% de anticipo</strong> por transferencia, Bre-B o tarjeta.</p></li>
+          <li><b>02</b><h3>Separas</h3><p>Pago 50-50 (o pago total): abonas <strong>el ${C.abonoPorcentaje}% de anticipo</strong> por transferencia, Bre-B o tarjeta.</p></li>
           <li><b>03</b><h3>Lo traemos</h3><p>Llega en <strong>${esc(C.diasEncargo)}</strong>. Te avisamos en cada paso.</p></li>
           <li><b>04</b><h3>Lo recibes</h3><p>Te lo despachamos a tu ciudad con número de guía y pagas el <strong>50% restante contra entrega</strong>.</p></li>
         </ol>
@@ -631,7 +654,7 @@
         <div class="ficha__info">
           <div><span class="prod__marca">${esc(p.marca)}</span><h1>${esc(p.nombre)}</h1></div>
           <div class="ficha__precio">${pesos(p.precio)}</div>
-          <p class="ficha__pago"><b>Pago 50-50:</b> ${C.abonoPorcentaje}% de anticipo y ${100 - C.abonoPorcentaje}% contra entrega.</p>
+          <p class="ficha__pago"><b>Pago 50-50 disponible:</b> ${C.abonoPorcentaje}% de anticipo y ${100 - C.abonoPorcentaje}% contra entrega. También puedes pagar el total.</p>
           <p class="ficha__promo">Lleva ${DESC_DESDE} prendas y recibe <b>${DESC_PCT}% de descuento</b>.</p>
           ${bloqueCompra(p)}
           <a class="ficha__wa" target="_blank" rel="noopener" href="${waLink(`Hola ${C.nombre}, tengo una pregunta sobre: ${p.marca} ${p.nombre}`)}">¿Dudas? Pregúntanos por WhatsApp</a>
@@ -709,17 +732,17 @@
     if (v && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); abrirVista(v.dataset.vista); }
   });
 
-  function resumenHTML(items, envio) {
-    const { desc, sub } = valores(items);
-    const ab = abono(sub);
+  function resumenHTML(items, envio, o = {}) {
+    const r = calc(items, { envio, regalo: o.regalo, modalidad: o.modalidad });
     return `
       ${items.map((i) => { const p = porId(i.id); return `<div class="r-item"><span>${i.cant} × ${esc(p.nombre)} · ${esc(i.talla)}</span><span>${pesos(p.precio * i.cant)}</span></div>`; }).join("")}
-      ${desc ? `<div class="linea linea--desc"><span>Descuento ${DESC_PCT}% (${DESC_DESDE}+ prendas)</span><span>−${pesos(desc)}</span></div>` : ""}
-      <div class="linea linea--total"><span>Productos</span><span>${pesos(sub)}</span></div>
-      <div class="linea"><span>Envío nacional</span><span>${envio ? pesos(envio) : "Gratis"}</span></div>
-      <div class="linea linea--abono"><span>Abono hoy (${C.abonoPorcentaje}%)</span><span>${pesos(ab)}</span></div>
-      <div class="linea"><span>Saldo contra entrega</span><span>${pesos(sub - ab + envio)}</span></div>
-      <div class="linea linea--total"><span>Total</span><span>${pesos(sub + envio)}</span></div>`;
+      ${r.desc ? `<div class="linea linea--desc"><span>Descuento ${DESC_PCT}% (${DESC_DESDE}+ prendas)</span><span>−${pesos(r.desc)}</span></div>` : ""}
+      <div class="linea"><span>Productos</span><span>${pesos(r.sub)}</span></div>
+      <div class="linea"><span>Envío nacional</span><span>${r.envio ? pesos(r.envio) : "Gratis"}</span></div>
+      ${r.reg ? `<div class="linea"><span>Empaque de regalo</span><span>${pesos(r.reg)}</span></div>` : ""}
+      <div class="linea linea--total"><span>Total</span><span>${pesos(r.total)}</span></div>
+      <div class="linea linea--abono"><span>${r.modo === "total" ? "Pago total hoy" : `Anticipo hoy (${C.abonoPorcentaje}%)`}</span><span>${pesos(r.ab)}</span></div>
+      ${r.saldo ? `<div class="linea"><span>Saldo contra entrega</span><span>${pesos(r.saldo)}</span></div>` : ""}`;
   }
 
   function vCheckout() {
@@ -738,14 +761,18 @@
           ${campo("celular", "Celular (WhatsApp)", "tel", 'autocomplete="tel" inputmode="tel"')}
           ${campo("ciudad", "Ciudad", "text", 'autocomplete="address-level2"')}
           ${campo("direccion", "Dirección", "text", 'autocomplete="street-address"')}
+          <fieldset class="modo ancho"><legend>¿Cómo quieres pagar?</legend>
+            <label class="modo__op"><input type="radio" name="modo" value="50-50" ${modalidad === "50-50" ? "checked" : ""}><span><b>Pago 50-50</b><small>${C.abonoPorcentaje}% de anticipo hoy y ${100 - C.abonoPorcentaje}% contra entrega. Ideal para comprar con tranquilidad.</small></span></label>
+            <label class="modo__op"><input type="radio" name="modo" value="total" ${modalidad === "total" ? "checked" : ""}><span><b>Pago total</b><small>Pagas todo hoy y listo.</small></span></label></fieldset>
+          <label class="check ancho"><input type="checkbox" id="regalo" ${regalo ? "checked" : ""}><span>Es un regalo: empacar como regalo (+${pesos(REGALO)})</span></label>
           <input name="web" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
           <label class="check ancho"><input type="checkbox" id="terminos" required><span>Acepto los <a href="#politicas" target="_blank">términos y condiciones</a> y la política de cambios.</span></label>
           <label class="check ancho"><input type="checkbox" id="datos" required><span>Autorizo el tratamiento de mis datos personales según la <a href="#politicas" target="_blank">política de privacidad</a> (Ley 1581 de 2012).</span></label>
           <p class="error ancho" id="errForm" hidden></p>
           <button class="btn btn--oro btn--ancho ancho" type="submit">Confirmar pedido</button>
-          <p class="ancho" style="font-size:14px;color:var(--gris-6);margin:0">Al confirmar te damos un número de pedido y te llevamos a WhatsApp para enviar tu abono por transferencia Bancolombia, Bre-B o link de pago con tarjeta.</p>
+          <p class="ancho" style="font-size:14px;color:var(--gris-6);margin:0">Al confirmar te damos un número de pedido y te llevamos a WhatsApp para enviar tu pago por transferencia Bancolombia, Bre-B o link de pago con tarjeta.</p>
         </form>
-        <aside class="resumen"><h2>Tu pedido</h2>${resumenHTML(carrito, costoEnvio(subtotal()))}</aside>
+        <aside class="resumen"><h2>Tu pedido</h2><div id="resumenCuerpo">${resumenHTML(carrito, undefined, { regalo, modalidad })}</div></aside>
       </div></div>`;
   }
 
@@ -753,6 +780,9 @@
     const f = $("#formPedido");
     if (!f) return;
     window.SR_META?.iniciarPedido(carrito, subtotal());
+    const repintar = () => { $("#resumenCuerpo").innerHTML = resumenHTML(carrito, undefined, { regalo, modalidad }); actualizarCarrito(); };
+    $$('input[name="modo"]', f).forEach((r) => r.addEventListener("change", () => { modalidad = r.value; guardar("sr_modalidad", modalidad); repintar(); }));
+    $("#regalo").addEventListener("change", (e) => { regalo = e.target.checked; guardar("sr_regalo", regalo); repintar(); });
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const boton = f.querySelector('button[type="submit"]');
@@ -771,17 +801,17 @@
       boton.disabled = true;
       boton.textContent = "Enviando pedido…";
       const pedido = {
-        ref: "", fecha: new Date().toISOString(), cliente: datos, items: carrito.map((i) => ({ ...i })), envio: costoEnvio(subtotal()),
+        ref: "", fecha: new Date().toISOString(), cliente: datos, items: carrito.map((i) => ({ ...i })), envio: costoEnvio(subtotal()), regalo, modalidad,
       };
       // Guarda el pedido en la base. Si el servidor no responde, el pedido sigue por WhatsApp igual.
       try {
         const r = await fetch("/api/pedidos", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ cliente: datos, acepto: true, web: f.web.value, items: carrito.map(({ id, talla, cant }) => ({ id, talla, cant })) }),
+          body: JSON.stringify({ cliente: datos, acepto: true, web: f.web.value, regalo, modalidad, items: carrito.map(({ id, talla, cant }) => ({ id, talla, cant })) }),
           signal: AbortSignal.timeout(12000),
         });
         const res = await r.json().catch(() => ({}));
-        if (r.ok && res.ref) { pedido.ref = res.ref; pedido.envio = res.envio; }
+        if (r.ok && res.ref) { pedido.ref = res.ref; pedido.envio = res.envio; pedido.regalo = res.regalo; pedido.modalidad = res.modalidad; }
         else if (r.status >= 400 && r.status < 500 && res.error) {
           err.textContent = res.error; err.hidden = false;
           boton.disabled = false; boton.textContent = "Confirmar pedido";
@@ -792,38 +822,42 @@
       guardar("sr_ultimo_pedido", pedido);
       window.SR_META?.pedido(carrito, subtotal());
       carrito = [];
+      regalo = false; guardar("sr_regalo", false);
       actualizarCarrito();
       location.hash = "pedido";
     });
   }
 
   function mensajePedido(pd) {
-    const { sub, desc } = valores(pd.items);
+    const r = calc(pd.items, { envio: pd.envio, regalo: pd.regalo, modalidad: pd.modalidad });
     const lineas = pd.items.map((i) => { const p = porId(i.id); return `• ${i.cant} × ${p.marca} ${p.nombre} (talla ${i.talla}, ${ESTADOS[i.estado].talla}) ${pesos(p.precio * i.cant)}`; });
     return [`Hola ${C.nombre}, hice el pedido *${pd.ref}*`, "", ...lineas, "",
-      ...(desc ? [`Descuento ${DESC_PCT}% por ${DESC_DESDE}+ prendas: −${pesos(desc)}`] : []),
-      `Productos: ${pesos(sub)}`, `Envío: ${pd.envio ? pesos(pd.envio) : "Gratis"}`,
-      `*Abono (${C.abonoPorcentaje}%): ${pesos(abono(sub))}*`, `Saldo contra entrega: ${pesos(sub - abono(sub) + pd.envio)}`, "",
+      ...(r.desc ? [`Descuento ${DESC_PCT}% por ${DESC_DESDE}+ prendas: −${pesos(r.desc)}`] : []),
+      `Productos: ${pesos(r.sub)}`, `Envío: ${r.envio ? pesos(r.envio) : "Gratis"}`,
+      ...(r.reg ? [`Empaque de regalo: ${pesos(r.reg)}`] : []),
+      `Total: ${pesos(r.total)}`,
+      r.modo === "total" ? `*Pago total hoy: ${pesos(r.ab)}*` : `*Anticipo 50-50 (${C.abonoPorcentaje}%): ${pesos(r.ab)}*`,
+      ...(r.saldo ? [`Saldo contra entrega: ${pesos(r.saldo)}`] : []), "",
       `Nombre: ${pd.cliente.nombre}`, `Cédula: ${pd.cliente.cedula}`, `Celular: ${pd.cliente.celular}`,
-      `Ciudad: ${pd.cliente.ciudad}`, `Dirección: ${pd.cliente.direccion}`, "", "Te envío el comprobante del abono."].join("\n");
+      `Ciudad: ${pd.cliente.ciudad}`, `Dirección: ${pd.cliente.direccion}`, "", "Te envío el comprobante del pago."].join("\n");
   }
 
   function vPedido() {
     const pd = leer("sr_ultimo_pedido", null);
     if (!pd || !pd.items?.every((i) => porId(i.id))) return `<div class="pagina in"><h1 class="titulo">No hay un pedido reciente</h1><p><a class="btn btn--negro" href="#catalogo">Ver productos</a></p></div>`;
-    const { sub } = valores(pd.items);
+    const r = calc(pd.items, { envio: pd.envio, regalo: pd.regalo, modalidad: pd.modalidad });
     return `<div class="in"><div class="ok">
       <div class="ok__sello">✓</div>
       <p class="eti">Pedido recibido</p>
       <div class="ok__num">${esc(pd.ref)}</div>
-      <p class="sub" style="margin-inline:auto">Gracias, ${esc(pd.cliente.nombre.split(" ")[0])}. Para separar tu pedido envía el abono y el comprobante por WhatsApp.</p>
-      <div class="ok__caja"><span>Abono para separar (${C.abonoPorcentaje}%)</span><b>${pesos(abono(sub))}</b>
+      <p class="sub" style="margin-inline:auto">Gracias, ${esc(pd.cliente.nombre.split(" ")[0])}. Para separar tu pedido envía el pago y el comprobante por WhatsApp.</p>
+      <div class="ok__caja"><span>${r.modo === "total" ? "Pago total para separar" : `Anticipo para separar (${C.abonoPorcentaje}%)`}</span><b>${pesos(r.ab)}</b>
         <span style="color:var(--gris-4);font-size:14px">Puedes pagar por:</span>
         <ul class="cuentas">${C.cuentas.map((c) => `<li><span>${esc(c.medio)}</span><b>${esc(c.dato)}</b>${c.titular ? `<small>${esc(c.titular)}</small>` : ""}</li>`).join("")}
           <li><span>Tarjeta de crédito o débito</span><b>Link de pago</b><small>Con un incremento del ${C.recargoTarjeta}%. Pídelo por WhatsApp.</small></li></ul>
         <p style="color:var(--gris-4);font-size:14px;margin:12px 0 0">Envía el comprobante por WhatsApp para confirmar tu pedido.</p></div>
       <a class="btn btn--wa btn--ancho" href="${waLink(mensajePedido(pd))}" target="_blank" rel="noopener">Enviar pedido por WhatsApp</a>
-      <div class="resumen" style="margin-top:26px"><h2>Resumen</h2>${resumenHTML(pd.items, pd.envio)}</div>
+      <div class="resumen" style="margin-top:26px"><h2>Resumen</h2>${resumenHTML(pd.items, pd.envio, { regalo: pd.regalo, modalidad: pd.modalidad })}</div>
       <a class="volver" href="#inicio">← Seguir comprando</a>
     </div></div>`;
   }
@@ -832,7 +866,6 @@
     const cuentas = C.cuentas.map((c) => `<li><b>${esc(c.medio)}:</b> ${esc(c.dato)}${c.titular ? ` · ${esc(c.titular)}` : ""}</li>`).join("");
     return `<div class="in pagina">
       <p class="eti">Ayuda</p><h1 class="titulo">Políticas de ${esc(C.nombre)}</h1>
-      <p class="borrador">Borrador para revisión con abogado antes del lanzamiento.</p>
 
       <h2>Cómo comprar</h2>
       <ol>
@@ -853,7 +886,7 @@
         <li>Los productos por encargo se compran bajo pedido. Una vez confirmado y abonado, no hay cancelaciones ni cambios.</li>
         <li>${esc(C.nombre)} es tu intermediario con las tiendas en Estados Unidos. <b>No aplican cambios por gusto, talla o color.</b></li>
         <li>Los tiempos de entrega son estimados y pueden variar por transporte, aduanas o disponibilidad.</li>
-        <li><b>Pago 50-50:</b> pagas el ${C.abonoPorcentaje}% como anticipo para separar y el <b>${100 - C.abonoPorcentaje}% restante contra entrega</b> (el saldo incluye el envío).</li>
+        <li><b>Pago 50-50 (opcional):</b> pagas el ${C.abonoPorcentaje}% como anticipo para separar y el <b>${100 - C.abonoPorcentaje}% restante contra entrega</b> (el saldo incluye el envío). También puedes pagar el total desde el inicio.</li>
         <li>Cuando te avisemos que tu pedido está listo, coordinamos la entrega. Pasados ${C.diasPagoSaldo} días calendario sin recibirlo, el pedido se considera abandonado y el abono no es reembolsable.</li>
         <li>Al confirmar tu pedido aceptas estas políticas.</li>
         <li>Aplica el derecho de retracto de la Ley 1480 de 2011 para ventas a distancia en Colombia, en los casos que la ley establece.</li>
@@ -913,7 +946,7 @@
       const d = await r.json();
       if (Array.isArray(d.productos)) P = d.productos;
       // Valores del negocio y lo que el panel cambió (portada, campañas, anuncios, favoritos, videos)
-      for (const k of ["abonoPorcentaje", "envio", "envioGratisDesde", "maxUnidades", "anuncios", "hero", "campanas", "favoritos", "videos"]) {
+      for (const k of ["abonoPorcentaje", "envio", "envioGratisDesde", "maxUnidades", "anuncios", "hero", "campanas", "favoritos", "videos", "regaloValor"]) {
         if (d.config && k in d.config) C[k] = d.config[k];
       }
     } catch (e) { /* sin servidor: catálogo de js/productos.js */ }

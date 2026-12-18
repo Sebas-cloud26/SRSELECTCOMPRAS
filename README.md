@@ -9,7 +9,7 @@ que se separan con el 50% y se cierran por WhatsApp.
 |---|---|
 | `index.html` | Estructura: cabecera, menús, pie, carrito |
 | `css/tienda.css` | Diseño (colores negro, grises y café dorado) |
-| `js/config.js` | **Datos del negocio**: WhatsApp, correo, % de abono, envío ($15.000), marcas, anuncios y portada |
+| `js/config.js` | **Datos del negocio**: WhatsApp, correo, % de abono, envío ($20.000), marcas, anuncios y portada |
 | `js/productos.js` | Catálogo de respaldo, vacío (los productos reales se cargan desde el panel) |
 | `js/tienda.js` | Funcionamiento: catálogo, ficha, carrito, pedido y mensaje a WhatsApp |
 | `assets/` | Logo |

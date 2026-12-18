@@ -96,8 +96,10 @@ function validarClave(c) {
 
 async function configuracion(env) {
   const { results } = await env.DB.prepare("SELECT clave, valor FROM configuracion").all();
-  return Object.fromEntries(results.map((r) => [r.clave, JSON.parse(r.valor)]));
+  // Valores fijos del negocio (mandan sobre lo guardado en la base)
+  return { ...Object.fromEntries(results.map((r) => [r.clave, JSON.parse(r.valor)])), envio: ENVIO_NACIONAL, regaloValor: EMPAQUE_REGALO };
 }
+const ENVIO_NACIONAL = 20000, EMPAQUE_REGALO = 9900;
 
 /* ---------- Enrutador ---------- */
 async function api(request, env, url, ctx) {
@@ -250,8 +252,14 @@ async function crearPedido(request, env, ctx) {
   const descuento = descuentoDe(bruto, items.reduce((s, i) => s + i.cantidad, 0));
   const subtotal = bruto - descuento; // el subtotal guardado ya trae el descuento aplicado
   const envio = costoEnvio(cfg, subtotal);
-  const abono = Math.round((subtotal * cfg.abonoPorcentaje) / 100);
-  const total = subtotal + envio;
+  const regalo = d.regalo === true;
+  const empaque = regalo ? EMPAQUE_REGALO : 0;
+  const total = subtotal + envio + empaque;
+  // Pago 50-50 (anticipo 50% y 50% contra entrega) o pago total
+  const pagoTotal = d.modalidad === "total";
+  const abono = pagoTotal ? total : Math.round((subtotal * cfg.abonoPorcentaje) / 100);
+  const porcentaje = pagoTotal ? 100 : cfg.abonoPorcentaje;
+  const direccionFinal = (regalo ? "[REGALO: empacar como regalo] " : "") + cliente.direccion;
   const anio = new Date().getUTCFullYear();
 
   for (let intento = 0; intento < 5; intento++) {
@@ -262,16 +270,16 @@ async function crearPedido(request, env, ctx) {
         `INSERT INTO pedidos (ref, cliente_nombre, cliente_cedula, cliente_correo, cliente_celular, ciudad, direccion,
            subtotal, envio, abono, abono_porcentaje, total, acepto_terminos, ip_hash)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`
-      ).bind(ref, cliente.nombre, cliente.cedula, cliente.correo, cliente.celular, cliente.ciudad, cliente.direccion,
-        subtotal, envio, abono, cfg.abonoPorcentaje, total, ahora(), ipHash).first();
+      ).bind(ref, cliente.nombre, cliente.cedula, cliente.correo, cliente.celular, cliente.ciudad, direccionFinal,
+        subtotal, envio, abono, porcentaje, total, ahora(), ipHash).first();
       await env.DB.batch([
         ...items.map((i) => env.DB.prepare(
           "INSERT INTO pedido_items (pedido_id, producto_id, codigo, marca, nombre, talla, estado, precio, cantidad) VALUES (?,?,?,?,?,?,?,?,?)"
         ).bind(fila.id, i.producto_id, i.codigo || null, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad)),
         env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado) VALUES (?, 'pendiente')").bind(fila.id),
       ]);
-      ctx?.waitUntil(avisarPedido(env, { ref, cliente, items, subtotal, descuento, envio, abono, total }).catch((e) => console.error("correo", e)));
-      return json({ ref, subtotal, descuento, envio, abono, total, abonoPorcentaje: cfg.abonoPorcentaje, items }, 201);
+      ctx?.waitUntil(avisarPedido(env, { ref, cliente, items, subtotal, descuento, envio, regalo, empaque, pagoTotal, abono, total }).catch((e) => console.error("correo", e)));
+      return json({ ref, subtotal, descuento, envio, regalo, empaque, modalidad: pagoTotal ? "total" : "50-50", abono, total, abonoPorcentaje: porcentaje, items }, 201);
     } catch (e) {
       if (!String(e.message).includes("UNIQUE")) throw e; // referencia repetida: probar otra
     }
@@ -294,6 +302,8 @@ async function avisarPedido(env, p) {
     ...lineas, "",
     ...(p.descuento ? [`Descuento 3 prendas (${DESC_PCT}%): -${pesosTxt(p.descuento)}`] : []),
     `Productos: ${pesosTxt(p.subtotal)}`, `Envío: ${p.envio ? pesosTxt(p.envio) : "Gratis"}`,
+    ...(p.regalo ? [`Empaque de regalo: ${pesosTxt(p.empaque)}`] : []),
+    `Modalidad: ${p.pagoTotal ? "PAGO TOTAL" : "Pago 50-50 (50% anticipo, 50% contra entrega)"}`,
     `Abono: ${pesosTxt(p.abono)}`, `Total: ${pesosTxt(p.total)}`, "",
     `Cliente: ${p.cliente.nombre} · Cédula ${p.cliente.cedula}`, `Celular: ${p.cliente.celular}`,
     `Correo: ${p.cliente.correo}`, `Dirección: ${p.cliente.direccion}, ${p.cliente.ciudad}`, "",

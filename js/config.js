@@ -11,7 +11,8 @@ window.SR_CONFIG = {
   metaPixelId: "1156025330657891",   // Píxel de Meta (Events Manager). Vacío = apagado
 
   abonoPorcentaje: 50,               // % de los productos que se paga para separar
-  envio: 15000,                      // envío nacional fijo (COP)
+  envio: 20000,                      // envío nacional fijo (COP)
+  regaloValor: 9900,                 // empaque de regalo (COP)
   envioGratisDesde: 500000,          // envío gratis en compras SUPERIORES a este valor (COP). null = no aplica
   diasEncargo: "15 a 20 días hábiles",
   maxUnidades: 10,

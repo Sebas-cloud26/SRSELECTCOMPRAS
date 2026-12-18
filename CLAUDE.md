@@ -10,8 +10,8 @@
 
 ## El negocio
 Personal shopper: compra en EE. UU. y vende en Colombia. Dos servicios: **entrega inmediata** (stock en Colombia) y **encargos USA** (15 a 20 días hábiles).
-Abono 50% para separar, el pedido se cierra por WhatsApp. Envío fijo $15.000, gratis en compras **superiores a $500.000**. Pago: transferencia Bancolombia, Bre-B, tarjeta/link de pago (+5%, datáfono Bold propio). **Pago 50-50: 50% anticipo (abono) y 50% contra entrega** (el saldo incluye el envío). Si no recibe en 15 días calendario tras el aviso, se considera abandonado (revisar con abogado).
-Políticas ya cargadas en `#politicas` (borrador; el abogado debe revisar retracto Ley 1480 art. 47, garantía como intermediario, abono no reembolsable). Ver `PENDIENTES.md`.
+Abono 50% para separar, el pedido se cierra por WhatsApp. Envío fijo **$20.000**, gratis en compras **superiores a $500.000**. Pago: transferencia Bancolombia, Bre-B, tarjeta/link de pago (+5%, datáfono Bold propio). **Pago 50-50 (opcional, para generar confianza): 50% anticipo y 50% contra entrega**; el cliente también puede pagar el total. Empaque de regalo opcional $9.900. En el servidor `ENVIO_NACIONAL` y `EMPAQUE_REGALO` mandan sobre la base de datos (sin migración). Si no recibe en 15 días calendario tras el aviso, se considera abandonado.
+Políticas cargadas en `#politicas`. No poner en el sitio avisos de "pendiente de abogado" (pedido del Jefe). Ver `PENDIENTES.md`.
 
 ## Infraestructura (ya hecha)
 - Dominio **srselectshop.com** (comprado en Cloudflare). Tienda publicada en Cloudflare (Worker `srselectcompras`) desde GitHub. Vercel ya no se necesita.

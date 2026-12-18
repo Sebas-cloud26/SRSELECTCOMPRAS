@@ -515,3 +515,21 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 @media (max-width: 760px) { .anuncio { font-size: 10px; letter-spacing: .07em; padding-inline: 8px; white-space: nowrap; overflow: hidden; } }
 
 .ficha__pago { margin: 0; font-size: 14px; padding: 10px 14px; background: var(--gris-1); border-left: 3px solid var(--oro-osc); }
+
+/* Carrito: barra de envío gratis, regalo; checkout: modalidad de pago */
+.envbar { padding: 4px 0 14px; }
+.envbar p { margin: 0 0 8px; font-size: 14px; text-align: center; }
+.envbar__t { height: 6px; background: var(--gris-2); border-radius: 99px; overflow: hidden; }
+.envbar__t i { display: block; height: 100%; background: var(--oro-osc); border-radius: 99px; transition: width .4s ease; }
+.regalo { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--gris-2); padding: 10px 12px; border-radius: var(--radio); margin-bottom: 10px; }
+.regalo b { display: block; font-size: 14px; font-weight: 600; }
+.regalo small { color: var(--gris-6); font-size: 12px; }
+.regalo .btn { min-height: 38px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
+.c-pista--gris { color: var(--gris-6); margin: 6px 0 10px; }
+.modo { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; }
+.modo legend { font-size: 14px; font-weight: 600; margin-bottom: 8px; padding: 0; }
+.modo__op { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--gris-2); padding: 14px; border-radius: var(--radio); cursor: pointer; }
+.modo__op:has(input:checked) { border: 2px solid var(--negro); padding: 13px; }
+.modo__op input { margin-top: 4px; accent-color: var(--negro); }
+.modo__op b { display: block; font-size: 15px; }
+.modo__op small { color: var(--gris-6); font-size: 13px; }
