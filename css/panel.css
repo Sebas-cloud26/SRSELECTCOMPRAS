@@ -13,6 +13,7 @@
 .clave { position: relative; }
 .clave input { width: 100%; padding-right: 76px !important; }
 .clave__ver { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: none; border: 0; font-size: 13px; font-weight: 500; color: var(--oro-osc); padding: 8px 10px; cursor: pointer; }
+.campo textarea { padding: 10px 12px; border: 1px solid var(--gris-2); border-radius: var(--radio); font: inherit; resize: vertical; grid-column: 1 / -1; }
 .campo input, .campo select { min-height: 44px; padding: 0 12px; border: 1px solid var(--gris-2); border-radius: var(--radio); background: var(--blanco); }
 
 /* ---------- Estructura ---------- */

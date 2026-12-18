@@ -436,6 +436,7 @@
         <div class="campo"><label for="pPrecio">Precio de venta (COP)</label><input id="pPrecio" inputmode="numeric" value="${esc(d.precio)}" required></div>
         <div class="campo"><label for="pCosto">Costo por unidad (COP) <small>· interno</small></label><input id="pCosto" inputmode="numeric" value="${esc(d.costo || "")}" placeholder="Opcional"></div>
         <div class="campo"><label for="pRef">Ref. de la etiqueta <small>· interno</small></label><input id="pRef" value="${esc(d.ref_marca || "")}" placeholder="Opcional"></div>
+        <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descripción del producto <small>· la ve el cliente en la ficha (material, ajuste, detalles)</small></label><textarea id="pDesc" rows="5" maxlength="2000" placeholder="Ej. Camiseta en algodón suave, corte regular, logo bordado en el pecho.">${esc(d.descripcion || "")}</textarea></div>
         <div class="campo"><label for="pNota">Nota interna <small>· el cliente no la ve</small></label><input id="pNota" value="${esc(d.nota || "")}" placeholder="Ej. cuello V, logo bordado"></div>
       </div>
       <p class="pista">${nuevo ? "El código interno (ej. HB001) se crea solo al guardar." : `Código interno: <b>${esc(d.codigo || "")}</b>. Cada talla se identifica como ${esc(d.codigo || "")}-TALLA (ej. ${esc(d.codigo || "")}-M).`}</p>
@@ -516,7 +517,7 @@
         const datos = {
           nombre: val("#pNombre"), marca: val("#pMarca"), categoria: val("#pCat"), genero: $("#pGen", modal).value,
           precio: numero(val("#pPrecio")), costo: numero(val("#pCosto")) || 0, color: val("#pColor"), ref_marca: val("#pRef"), nota: val("#pNota"),
-          descripcion: d.descripcion || "", tallas: listas,
+          descripcion: $("#pDesc", modal).value, tallas: listas,
           fotos,
           destacado: $("#pDest", modal).checked, publicado: $("#pPub", modal).checked,
         };

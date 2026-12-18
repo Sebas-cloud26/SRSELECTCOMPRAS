@@ -182,10 +182,15 @@ async function tienda(env) {
   // ni los datos internos (código, costo, referencia, nota)
   for (const p of productos) {
     for (const k of ["publicado", "codigo", "costo", "ref_marca", "nota", "color"]) delete p[k];
-    p.tallas = p.tallas.map(({ t, e }) => ({ t, e }));
+    // Solo se avisa "últimas unidades" cuando de verdad quedan 3 o menos
+    p.tallas = p.tallas.map(({ t, e, stock }) => (e === "disponible" && stock > 0 && stock <= 3 ? { t, e, q: stock } : { t, e }));
   }
   return json({ productos, config: cfg }, 200, { "cache-control": "public, max-age=30" });
 }
+
+// Descuento por cantidad de prendas (sin tocar la base de datos)
+const DESC_DESDE = 3, DESC_PCT = 10;
+const descuentoDe = (bruto, unidades) => (unidades >= DESC_DESDE ? Math.round((bruto * DESC_PCT) / 100) : 0);
 
 function costoEnvio(cfg, subtotal) {
   if (cfg.envioGratisDesde != null && subtotal > cfg.envioGratisDesde) return 0;
@@ -241,7 +246,9 @@ async function crearPedido(request, env, ctx) {
     items.push({ producto_id: p.id, codigo: p.codigo, marca: p.marca, nombre: p.nombre, talla, estado, precio: p.precio, cantidad: cant });
   }
 
-  const subtotal = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  const bruto = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  const descuento = descuentoDe(bruto, items.reduce((s, i) => s + i.cantidad, 0));
+  const subtotal = bruto - descuento; // el subtotal guardado ya trae el descuento aplicado
   const envio = costoEnvio(cfg, subtotal);
   const abono = Math.round((subtotal * cfg.abonoPorcentaje) / 100);
   const total = subtotal + envio;
@@ -263,8 +270,8 @@ async function crearPedido(request, env, ctx) {
         ).bind(fila.id, i.producto_id, i.codigo || null, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad)),
         env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado) VALUES (?, 'pendiente')").bind(fila.id),
       ]);
-      ctx?.waitUntil(avisarPedido(env, { ref, cliente, items, subtotal, envio, abono, total }).catch((e) => console.error("correo", e)));
-      return json({ ref, subtotal, envio, abono, total, abonoPorcentaje: cfg.abonoPorcentaje, items }, 201);
+      ctx?.waitUntil(avisarPedido(env, { ref, cliente, items, subtotal, descuento, envio, abono, total }).catch((e) => console.error("correo", e)));
+      return json({ ref, subtotal, descuento, envio, abono, total, abonoPorcentaje: cfg.abonoPorcentaje, items }, 201);
     } catch (e) {
       if (!String(e.message).includes("UNIQUE")) throw e; // referencia repetida: probar otra
     }
@@ -285,6 +292,7 @@ async function avisarPedido(env, p) {
   const texto = [
     `Nuevo pedido ${p.ref}`, "",
     ...lineas, "",
+    ...(p.descuento ? [`Descuento 3 prendas (${DESC_PCT}%): -${pesosTxt(p.descuento)}`] : []),
     `Productos: ${pesosTxt(p.subtotal)}`, `Envío: ${p.envio ? pesosTxt(p.envio) : "Gratis"}`,
     `Abono: ${pesosTxt(p.abono)}`, `Total: ${pesosTxt(p.total)}`, "",
     `Cliente: ${p.cliente.nombre} · Cédula ${p.cliente.cedula}`, `Celular: ${p.cliente.celular}`,

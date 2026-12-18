@@ -30,5 +30,5 @@ Políticas ya cargadas en `#politicas` (borrador; el abogado debe revisar retrac
 ## Rendimiento (hecho el 18-dic-2026)
 PageSpeed móvil era 69 por CLS 0.875 (el pie saltaba al cargar productos). Arreglado con `#vista{min-height:100svh}` (CLS 0), logos y banners aligerados, preload de `hero-1.jpg`. Pendiente: reducir peso de videos; el panel debe reducir las fotos de producto al subirlas.
 
-## En curso
-Rediseño de la **ficha de producto** (`vProducto` / `enlazarProducto` en `js/tienda.js`): el Jefe la ve "muy básica" y enviará imágenes de ejemplo con anotaciones. Revisar cada cambio con él.
+## Ficha de producto (hecho 18-dic-2026, por revisar con el Jefe)
+Galería con miniaturas + zoom (lightbox), "Últimas unidades" (solo si quedan ≤3 reales; el servidor manda `q`), descripción editable desde el panel, bloque de garantías, "Te puede interesar", vista rápida en tarjetas, barra fija en celular, barra fina con 10% por 3 prendas y envío gratis >$500.000. Descuento 3 prendas = 10% calculado en `src/index.js` (`DESC_DESDE`, `DESC_PCT`) y en `js/tienda.js` (`valores()`); `pedidos.subtotal` guarda el neto ya descontado. Sin migraciones nuevas. Pendiente: confirmar con el Jefe si el envío gratis cuenta sobre el neto (así está hecho) y su feedback visual.

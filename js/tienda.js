@@ -52,7 +52,8 @@
   function tarjeta(p) {
     const e = estadoProducto(p);
     return `<a class="prod" href="#producto-${p.id}">
-      <div class="prod__foto">${foto(p, 400)}<span class="chip chip--${e}">${ESTADOS[e].chip}</span></div>
+      <div class="prod__foto">${foto(p, 400)}<span class="chip chip--${e}">${ESTADOS[e].chip}</span>
+        <span class="prod__vista" role="button" tabindex="0" data-vista="${p.id}">Vista rápida</span></div>
       <div class="prod__info">
         <span class="prod__marca">${esc(p.marca)}</span>
         <h3 class="prod__nom">${esc(p.nombre)}</h3>
@@ -74,7 +75,15 @@
   /* ---------- Carrito ---------- */
   let carrito = leer("sr_carrito", []);
   const totalUnidades = () => carrito.reduce((s, i) => s + i.cant, 0);
-  const subtotal = () => carrito.reduce((s, i) => s + (porId(i.id)?.precio || 0) * i.cant, 0);
+  // 3 prendas o más = 10% de descuento (el servidor calcula lo mismo)
+  const DESC_DESDE = 3, DESC_PCT = 10;
+  const valores = (items) => {
+    const bruto = items.reduce((s, i) => s + (porId(i.id)?.precio || 0) * i.cant, 0);
+    const uds = items.reduce((s, i) => s + i.cant, 0);
+    const desc = uds >= DESC_DESDE ? Math.round((bruto * DESC_PCT) / 100) : 0;
+    return { bruto, desc, sub: bruto - desc, uds };
+  };
+  const subtotal = () => valores(carrito).sub;
   const costoEnvio = (sub) => (C.envioGratisDesde && sub > C.envioGratisDesde ? 0 : C.envio);
 
   function agregar(id, talla, estado, cant) {
@@ -105,8 +114,11 @@
         <div class="c-item__der">${pesos(p.precio * i.cant)}<br><button data-quitar="${n}">Quitar</button></div>
       </div>`;
     }).join("");
-    const sub = subtotal();
+    const v = valores(carrito), sub = v.sub;
+    const falta = DESC_DESDE - v.uds;
     pie.innerHTML = `
+      ${v.desc ? `<div class="linea linea--desc"><span>Descuento ${DESC_PCT}% (${DESC_DESDE}+ prendas)</span><span>−${pesos(v.desc)}</span></div>`
+        : `<p class="c-pista">Agrega ${falta} prenda${falta > 1 ? "s" : ""} más y recibe ${DESC_PCT}% de descuento.</p>`}
       <div class="linea"><span>Subtotal</span><span>${pesos(sub)}</span></div>
       <div class="linea linea--abono"><span>Sepáralo hoy con el ${C.abonoPorcentaje}%</span><span>${pesos(abono(sub))}</span></div>
       <a class="btn btn--oro btn--ancho" href="#checkout" data-cerrar>Continuar</a>`;
@@ -194,7 +206,12 @@
 
   /* ---------- Barra de anuncios ---------- */
   let nAnuncio = 0;
-  const anuncio = () => { $("#anuncio").innerHTML = `<span>${esc(C.anuncios[nAnuncio % C.anuncios.length])}</span>`; nAnuncio++; };
+  const mensajesBarra = () => [
+    `Compra ${DESC_DESDE} prendas y recibe ${DESC_PCT}% de descuento`,
+    `Envío gratis en compras superiores a ${pesos(C.envioGratisDesde || 500000)}`,
+    ...(C.anuncios || []).filter((t) => !/env[ií]o gratis|descuento/i.test(t)),
+  ];
+  const anuncio = () => { const m = mensajesBarra(); $("#anuncio").innerHTML = `<span>${esc(m[nAnuncio % m.length])}</span>`; nAnuncio++; };
   anuncio();
   setInterval(anuncio, 4500);
 
@@ -314,7 +331,7 @@
       <section class="hero" aria-roledescription="carrusel" aria-label="Destacados">${slides}
         <div class="hero__puntos">${C.hero.map((_, i) => `<button aria-label="Lámina ${i + 1}" aria-current="${i === 0}" data-punto="${i}"></button>`).join("")}</div>
       </section>
-      <section class="confianza" aria-label="Por qué comprar con nosotros"><ul>
+      <section class="garantias" aria-label="Por qué comprar con nosotros"><ul>
         <li>${ICONOS.check}<span>Productos 100% originales</span></li>
         <li>${ICONOS.avion}<span>Encargos USA en ${esc(C.diasEncargo)}</span></li>
         <li>${ICONOS.caja}<span>${C.envioGratisDesde ? "Envío gratis sobre " + pesos(C.envioGratisDesde) : "Envíos a toda Colombia"}</span></li>
@@ -478,64 +495,225 @@
     });
   }
 
-  function vProducto(p) {
-    if (!p) return `<div class="pagina in"><h1 class="titulo">Producto no encontrado</h1><a class="volver" href="#catalogo">← Volver al catálogo</a></div>`;
-    return `<div class="in"><div class="miga" style="padding-top:24px"><a href="#inicio">Inicio</a> / <a href="#catalogo" data-ir="${ir({ marca: p.marca })}">${esc(p.marca)}</a> / ${esc(p.nombre)}</div>
-      <div class="ficha">
-        <div class="ficha__foto">${foto(p, 700)}</div>
-        <div class="ficha__info">
-          <div><span class="prod__marca">${esc(p.marca)}</span><h1>${esc(p.nombre)}</h1></div>
-          <div class="ficha__precio">${pesos(p.precio)}</div>
-          <div><div class="tallas__lab">Talla</div>
-            <div class="tallas">${p.tallas.map((t, i) =>
-              `<button class="talla talla--${t.e}" data-talla="${i}" aria-pressed="false"><b>${esc(t.t)}</b><small>${ESTADOS[t.e].talla}</small></button>`).join("")}</div></div>
-          <div id="estadoTalla"></div>
-          <div><div class="tallas__lab">Cantidad</div>
-            <div class="cantidad"><button data-q="-1" aria-label="Menos">−</button><output id="cant">1</output><button data-q="1" aria-label="Más">+</button></div></div>
-          <div class="ficha__acc">
-            <button class="btn btn--negro btn--ancho" id="agregar">Agregar al carrito</button>
-            <a class="btn btn--linea btn--ancho" target="_blank" rel="noopener"
-               href="${waLink(`Hola ${C.nombre}, tengo una pregunta sobre: ${p.marca} ${p.nombre}`)}">Preguntar por WhatsApp</a>
-          </div>
-          <p class="error" id="errTalla" hidden>Elige una talla para continuar.</p>
-        </div>
+  /* ---------- Bloque de compra (ficha y vista rápida) ---------- */
+  function bloqueCompra(p) {
+    return `<div class="compra">
+      <div><div class="tallas__lab">Talla</div>
+        <div class="tallas">${p.tallas.map((t, i) =>
+          `<button class="talla talla--${t.e}" data-talla="${i}" aria-pressed="false"><b>${esc(t.t)}</b><small>${t.q ? `Quedan ${t.q}` : ESTADOS[t.e].talla}</small></button>`).join("")}</div></div>
+      <div class="c-estado"></div>
+      <div><div class="tallas__lab">Cantidad</div>
+        <div class="cantidad"><button data-q="-1" aria-label="Menos">−</button><output class="c-cant">1</output><button data-q="1" aria-label="Más">+</button></div></div>
+      <div class="ficha__acc">
+        <button class="btn btn--negro btn--ancho c-agregar">Agregar al carrito</button>
+        <button class="btn btn--oro btn--ancho c-comprar">Comprar ahora</button>
       </div>
-      <a class="volver" href="#catalogo" style="margin:0 0 80px">← Volver al catálogo</a></div>`;
+      <p class="error c-err" hidden>Elige una talla para continuar.</p>
+    </div>`;
   }
 
-  function enlazarProducto(p) {
-    if (!p) return;
+  function enlazarCompra(p, raiz, alAgregar) {
     let talla = p.tallas.length === 1 ? 0 : null, cant = 1;
+    const q = (s) => $(s, raiz);
     const pintar = () => {
-      $$("[data-talla]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.talla) === talla)));
-      $("#cant").textContent = cant;
+      $$("[data-talla]", raiz).forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.talla) === talla)));
+      q(".c-cant").textContent = cant;
       const t = p.tallas[talla];
-      $("#estadoTalla").innerHTML = !t ? "" : t.e === "disponible"
-        ? `<div class="inmediata">Entrega inmediata: lo despachamos desde Colombia.</div>`
-        : `<div class="separa"><p>${t.e === "pronto" ? "Llega pronto · sepáralo hoy con solo el" : "Por encargo · sepáralo hoy con solo el"} ${C.abonoPorcentaje}%</p>
-           <b>${pesos(abono(p.precio * cant))}</b>
-           <p>${t.e === "pronto" ? "Ya viene en camino a Colombia." : `Llega en ${esc(C.diasEncargo)}.`} El saldo lo pagas cuando llegue.</p></div>`;
+      q(".c-estado").innerHTML = !t ? "" :
+        (t.q ? `<div class="ultimas">¡Últimas unidades! Solo quedan ${t.q} en talla ${esc(t.t)}.</div>` : "") +
+        (t.e === "disponible"
+          ? `<div class="inmediata">Entrega inmediata: lo despachamos desde Colombia.</div>`
+          : `<div class="separa"><p>${t.e === "pronto" ? "Llega pronto · sepáralo hoy con solo el" : "Por encargo · sepáralo hoy con solo el"} ${C.abonoPorcentaje}%</p>
+             <b>${pesos(abono(p.precio * cant))}</b>
+             <p>${t.e === "pronto" ? "Ya viene en camino a Colombia." : `Llega en ${esc(C.diasEncargo)}.`} El saldo lo pagas cuando llegue.</p></div>`);
     };
-    $$("[data-talla]").forEach((b) => b.addEventListener("click", () => { talla = Number(b.dataset.talla); $("#errTalla").hidden = true; pintar(); }));
-    $$("[data-q]").forEach((b) => b.addEventListener("click", () => {
+    $$("[data-talla]", raiz).forEach((b) => b.addEventListener("click", () => { talla = Number(b.dataset.talla); q(".c-err").hidden = true; pintar(); }));
+    $$("[data-q]", raiz).forEach((b) => b.addEventListener("click", () => {
       cant = Math.max(1, Math.min(C.maxUnidades, cant + Number(b.dataset.q)));
       if (cant === C.maxUnidades && b.dataset.q === "1") aviso(`Máximo ${C.maxUnidades} unidades por producto`);
       pintar();
     }));
-    $("#agregar").addEventListener("click", () => {
-      if (talla === null) { $("#errTalla").hidden = false; return; }
+    const poner = () => {
+      if (talla === null) { q(".c-err").hidden = false; q(".tallas").scrollIntoView({ block: "center", behavior: "smooth" }); return false; }
       agregar(p.id, p.tallas[talla].t, p.tallas[talla].e, cant);
       window.SR_META?.agregar(p, cant);
-      abrir("#carrito");
-    });
+      return true;
+    };
+    q(".c-agregar").addEventListener("click", () => { if (poner()) { alAgregar?.(); abrir("#carrito"); } });
+    q(".c-comprar").addEventListener("click", () => { if (poner()) { alAgregar?.(); cerrarTodo(); location.hash = "checkout"; } });
     pintar();
+    return { agregarYa: () => { if (poner()) abrir("#carrito"); } };
   }
 
+  /* ---------- Galería: foto principal, miniaturas, zoom ---------- */
+  function galeria(p) {
+    const fs = p.fotos || [];
+    if (!fs.length) return `<div class="gal"><div class="gal__main">${foto(p, 700)}</div></div>`;
+    return `<div class="gal" data-gal>
+      <div class="gal__main" data-zoom title="Toca para ampliar"><img src="${esc(fs[0])}" alt="${esc(p.nombre)}" width="700" fetchpriority="high"><span class="gal__lupa" aria-hidden="true">＋ Ampliar</span></div>
+      ${fs.length > 1 ? `<div class="gal__mini">${fs.map((u, i) => `<button class="gal__m" data-foto="${i}" aria-label="Ver foto ${i + 1}" aria-pressed="${i === 0}"><img src="${esc(u)}" alt="" loading="lazy" width="120"></button>`).join("")}</div>` : ""}
+    </div>`;
+  }
+
+  function enlazarGaleria(p, raiz) {
+    const fs = p.fotos || [];
+    if (!fs.length) return;
+    let n = 0;
+    const main = $(".gal__main", raiz), img = $("img", main);
+    const ver = (i) => {
+      n = (i + fs.length) % fs.length;
+      img.src = fs[n];
+      $$(".gal__m", raiz).forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.foto) === n)));
+    };
+    $$(".gal__m", raiz).forEach((b) => b.addEventListener("click", () => ver(Number(b.dataset.foto))));
+    // Escritorio: la foto se acerca siguiendo el mouse
+    main.addEventListener("mousemove", (e) => {
+      if (!matchMedia("(hover:hover)").matches) return;
+      const r = main.getBoundingClientRect();
+      img.style.transformOrigin = `${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`;
+      main.classList.add("zoom");
+    });
+    main.addEventListener("mouseleave", () => main.classList.remove("zoom"));
+    main.addEventListener("click", () => lightbox(fs, n, p.nombre, ver));
+  }
+
+  // Foto a pantalla completa: toca para acercar, arrastra para moverte
+  function lightbox(fs, inicio, nombre, alCambiar) {
+    let n = inicio;
+    const lb = document.createElement("div");
+    lb.className = "lb";
+    lb.setAttribute("role", "dialog");
+    lb.setAttribute("aria-label", "Fotos de " + nombre);
+    lb.innerHTML = `<button class="lb__x" aria-label="Cerrar">✕</button>
+      ${fs.length > 1 ? `<button class="lb__f lb__f--a" aria-label="Anterior">‹</button><button class="lb__f lb__f--s" aria-label="Siguiente">›</button>` : ""}
+      <div class="lb__vista"><img alt="${esc(nombre)}"></div>
+      <p class="lb__pie"><span class="lb__n"></span> · Toca la foto para acercar</p>`;
+    document.body.appendChild(lb);
+    document.body.style.overflow = "hidden";
+    const im = $("img", lb), vistaEl = $(".lb__vista", lb);
+    const pintar = () => { im.src = fs[n]; lb.classList.remove("ampliada"); vistaEl.scrollTo(0, 0); $(".lb__n", lb).textContent = `${n + 1} / ${fs.length}`; };
+    const cerrar = () => { lb.remove(); document.body.style.overflow = ""; document.removeEventListener("keydown", tecla); alCambiar?.(n); };
+    const mover = (d) => { n = (n + d + fs.length) % fs.length; pintar(); };
+    const tecla = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); cerrar(); } else if (e.key === "ArrowLeft") mover(-1); else if (e.key === "ArrowRight") mover(1); };
+    document.addEventListener("keydown", tecla);
+    $(".lb__x", lb).addEventListener("click", cerrar);
+    $(".lb__f--a", lb)?.addEventListener("click", () => mover(-1));
+    $(".lb__f--s", lb)?.addEventListener("click", () => mover(1));
+    vistaEl.addEventListener("click", (e) => {
+      if (lb.classList.toggle("ampliada")) {
+        const r = im.getBoundingClientRect();
+        requestAnimationFrame(() => {
+          vistaEl.scrollLeft = ((e.clientX - r.left) / r.width) * vistaEl.scrollWidth - vistaEl.clientWidth / 2;
+          vistaEl.scrollTop = ((e.clientY - r.top) / r.height) * vistaEl.scrollHeight - vistaEl.clientHeight / 2;
+        });
+      }
+    });
+    lb.addEventListener("click", (e) => { if (e.target === lb) cerrar(); });
+    pintar();
+    $(".lb__x", lb).focus();
+  }
+
+  /* ---------- Ficha de producto ---------- */
+  const parrafos = (t) => esc(t).split(/\n{2,}/).map((x) => `<p>${x.replace(/\n/g, "<br>")}</p>`).join("");
+
+  function recomendados(p) {
+    const pts = (o) => (o.categoria === p.categoria ? 3 : 0) + (o.marca === p.marca ? 2 : 0) + (o.genero === p.genero ? 1 : 0);
+    return P.filter((o) => o.id !== p.id).map((o) => ({ o, n: pts(o) })).filter((x) => x.n > 0)
+      .sort((a, b) => b.n - a.n || b.o.id - a.o.id).slice(0, 8).map((x) => x.o);
+  }
+
+  function vProducto(p) {
+    if (!p) return `<div class="pagina in"><h1 class="titulo">Producto no encontrado</h1><a class="volver" href="#catalogo">← Volver al catálogo</a></div>`;
+    const rec = recomendados(p);
+    return `<div class="in"><div class="miga" style="padding-top:24px"><a href="#inicio">Inicio</a> / <a href="#catalogo" data-ir="${ir({ marca: p.marca })}">${esc(p.marca)}</a> / ${esc(p.nombre)}</div>
+      <div class="ficha">
+        ${galeria(p)}
+        <div class="ficha__info">
+          <div><span class="prod__marca">${esc(p.marca)}</span><h1>${esc(p.nombre)}</h1></div>
+          <div class="ficha__precio">${pesos(p.precio)}</div>
+          <p class="ficha__promo">Lleva ${DESC_DESDE} prendas y recibe <b>${DESC_PCT}% de descuento</b>.</p>
+          ${bloqueCompra(p)}
+          <a class="ficha__wa" target="_blank" rel="noopener" href="${waLink(`Hola ${C.nombre}, tengo una pregunta sobre: ${p.marca} ${p.nombre}`)}">¿Dudas? Pregúntanos por WhatsApp</a>
+          <ul class="garantias">
+            <li><b>Envíos a todo Colombia</b><span>Por ${esc(C.transportadoras.join(" o "))}</span></li>
+            <li><b>100% original</b><span>Comprado directamente en Estados Unidos</span></li>
+            <li><b>Sepáralo con el ${C.abonoPorcentaje}%</b><span>Y pagas el saldo antes del despacho</span></li>
+            <li><b>Pago seguro</b><span>Transferencia, Bre-B o link de pago</span></li>
+          </ul>
+          ${p.descripcion ? `<div class="desc"><h2>Descripción del producto</h2>${parrafos(p.descripcion)}</div>` : ""}
+        </div>
+      </div>
+      ${rec.length ? `<section class="rec"><h2 class="titulo">Te puede interesar</h2><div class="fav__pista">${rec.map(tarjeta).join("")}</div></section>` : ""}
+      <a class="volver" href="#catalogo" style="margin:0 0 80px">← Volver al catálogo</a>
+      <div class="barra-fija" id="barraFija" aria-hidden="true"><div><b>${esc(p.nombre)}</b><span>${pesos(p.precio)}</span></div><button class="btn btn--negro" id="barraAgregar">Agregar</button></div></div>`;
+  }
+
+  function enlazarProducto(p) {
+    if (!p) return;
+    const raiz = $(".ficha");
+    enlazarGaleria(p, raiz);
+    const c = enlazarCompra(p, raiz);
+    // Barra fija en el celular: aparece al pasar los botones de compra
+    const barra = $("#barraFija");
+    if (barra && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver(([en]) => {
+        const abajo = en.boundingClientRect.top < 0;
+        barra.classList.toggle("ver", !en.isIntersecting && abajo);
+        document.body.classList.toggle("con-barra", !en.isIntersecting && abajo);
+      });
+      io.observe($(".c-agregar", raiz));
+      vista.addEventListener("vista-cambia", () => { io.disconnect(); document.body.classList.remove("con-barra"); }, { once: true });
+    }
+    $("#barraAgregar")?.addEventListener("click", () => {
+      if ($$("[data-talla][aria-pressed=true]", raiz).length) c.agregarYa();
+      else { $(".c-err", raiz).hidden = false; $(".tallas", raiz).scrollIntoView({ block: "center", behavior: "smooth" }); }
+    });
+  }
+
+  /* ---------- Vista rápida (desde las tarjetas) ---------- */
+  function abrirVista(id) {
+    const p = porId(id);
+    if (!p) return;
+    $(".vr")?.remove();
+    const corta = (p.descripcion || "").replace(/\s+/g, " ").slice(0, 140);
+    const m = document.createElement("div");
+    m.className = "vr";
+    m.setAttribute("role", "dialog");
+    m.setAttribute("aria-label", "Vista rápida de " + p.nombre);
+    m.innerHTML = `<div class="vr__caja">
+      <button class="vr__x" aria-label="Cerrar">✕</button>
+      <div class="vr__foto">${foto(p, 500)}</div>
+      <div class="vr__info">
+        <span class="prod__marca">${esc(p.marca)}</span><h2>${esc(p.nombre)}</h2>
+        <div class="ficha__precio">${pesos(p.precio)}</div>
+        ${corta ? `<p class="vr__desc">${esc(corta)}${(p.descripcion || "").length > 140 ? "…" : ""} <a href="#producto-${p.id}" class="vr__ver">Ver detalles</a></p>` : ""}
+        ${bloqueCompra(p)}
+        <a class="vr__ver vr__ver--b" href="#producto-${p.id}">Ver ficha completa →</a>
+      </div></div>`;
+    document.body.appendChild(m);
+    document.body.style.overflow = "hidden";
+    const cerrar = () => { m.remove(); document.body.style.overflow = ""; document.removeEventListener("keydown", tecla); };
+    const tecla = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); cerrar(); } };
+    document.addEventListener("keydown", tecla);
+    m.addEventListener("click", (e) => { if (e.target === m || e.target.closest(".vr__x") || e.target.closest("a")) cerrar(); });
+    enlazarCompra(p, m, cerrar);
+    $(".vr__x", m).focus();
+  }
+  document.addEventListener("click", (e) => {
+    const v = e.target.closest("[data-vista]");
+    if (v) { e.preventDefault(); e.stopPropagation(); abrirVista(v.dataset.vista); }
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    const v = e.target.closest?.("[data-vista]");
+    if (v && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); abrirVista(v.dataset.vista); }
+  });
+
   function resumenHTML(items, envio) {
-    const sub = items.reduce((s, i) => s + (porId(i.id)?.precio || 0) * i.cant, 0);
+    const { desc, sub } = valores(items);
     const ab = abono(sub);
     return `
       ${items.map((i) => { const p = porId(i.id); return `<div class="r-item"><span>${i.cant} × ${esc(p.nombre)} · ${esc(i.talla)}</span><span>${pesos(p.precio * i.cant)}</span></div>`; }).join("")}
+      ${desc ? `<div class="linea linea--desc"><span>Descuento ${DESC_PCT}% (${DESC_DESDE}+ prendas)</span><span>−${pesos(desc)}</span></div>` : ""}
       <div class="linea linea--total"><span>Productos</span><span>${pesos(sub)}</span></div>
       <div class="linea"><span>Envío nacional</span><span>${envio ? pesos(envio) : "Gratis"}</span></div>
       <div class="linea linea--abono"><span>Abono hoy (${C.abonoPorcentaje}%)</span><span>${pesos(ab)}</span></div>
@@ -619,9 +797,10 @@
   }
 
   function mensajePedido(pd) {
-    const sub = pd.items.reduce((s, i) => s + porId(i.id).precio * i.cant, 0);
+    const { sub, desc } = valores(pd.items);
     const lineas = pd.items.map((i) => { const p = porId(i.id); return `• ${i.cant} × ${p.marca} ${p.nombre} (talla ${i.talla}, ${ESTADOS[i.estado].talla}) ${pesos(p.precio * i.cant)}`; });
     return [`Hola ${C.nombre}, hice el pedido *${pd.ref}*`, "", ...lineas, "",
+      ...(desc ? [`Descuento ${DESC_PCT}% por ${DESC_DESDE}+ prendas: −${pesos(desc)}`] : []),
       `Productos: ${pesos(sub)}`, `Envío: ${pd.envio ? pesos(pd.envio) : "Gratis"}`,
       `*Abono (${C.abonoPorcentaje}%): ${pesos(abono(sub))}*`, `Saldo antes del despacho: ${pesos(sub - abono(sub) + pd.envio)}`, "",
       `Nombre: ${pd.cliente.nombre}`, `Cédula: ${pd.cliente.cedula}`, `Celular: ${pd.cliente.celular}`,
@@ -631,7 +810,7 @@
   function vPedido() {
     const pd = leer("sr_ultimo_pedido", null);
     if (!pd || !pd.items?.every((i) => porId(i.id))) return `<div class="pagina in"><h1 class="titulo">No hay un pedido reciente</h1><p><a class="btn btn--negro" href="#catalogo">Ver productos</a></p></div>`;
-    const sub = pd.items.reduce((s, i) => s + porId(i.id).precio * i.cant, 0);
+    const { sub } = valores(pd.items);
     return `<div class="in"><div class="ok">
       <div class="ok__sello">✓</div>
       <p class="eti">Pedido recibido</p>
@@ -714,6 +893,8 @@
     else if (h === "politicas") html = vPoliticas();
     else if (h === "equipo") { location.replace("panel.html"); return; }
     else { html = vInicio(); despues = () => { iniciarHero(); $$(".marcas__pista img").forEach((i) => i.complete && medirLogo(i)); }; arriba = h !== "encargos"; }
+    vista.dispatchEvent(new Event("vista-cambia"));
+    $(".vr")?.remove();
     vista.innerHTML = html;
     despues();
     window.SR_META?.pagina();
