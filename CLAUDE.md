@@ -10,7 +10,7 @@
 
 ## El negocio
 Personal shopper: compra en EE. UU. y vende en Colombia. Dos servicios: **entrega inmediata** (stock en Colombia) y **encargos USA** (15 a 20 días hábiles).
-Abono 50% para separar, el pedido se cierra por WhatsApp. Envío fijo $15.000, gratis en compras **superiores a $500.000**. Pago: transferencia Bancolombia, Bre-B, tarjeta/link de pago (+5%, datáfono Bold propio). Saldo: 15 días calendario tras avisar que está listo.
+Abono 50% para separar, el pedido se cierra por WhatsApp. Envío fijo $15.000, gratis en compras **superiores a $500.000**. Pago: transferencia Bancolombia, Bre-B, tarjeta/link de pago (+5%, datáfono Bold propio). **Pago 50-50: 50% anticipo (abono) y 50% contra entrega** (el saldo incluye el envío). Si no recibe en 15 días calendario tras el aviso, se considera abandonado (revisar con abogado).
 Políticas ya cargadas en `#politicas` (borrador; el abogado debe revisar retracto Ley 1480 art. 47, garantía como intermediario, abono no reembolsable). Ver `PENDIENTES.md`.
 
 ## Infraestructura (ya hecha)

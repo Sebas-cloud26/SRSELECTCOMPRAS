@@ -360,9 +360,9 @@
           <p class="sub" style="color:var(--gris-4)">Lo compramos por ti en Estados Unidos y te lo entregamos en Colombia.</p></div></div>
         <ol class="pasos">
           <li><b>01</b><h3>Eliges</h3><p>Escoge un producto “Por encargo” o envíanos la foto o el link de lo que quieres. Si quieres, lo revisas en vivo por <strong>videollamada</strong> antes de confirmar.</p></li>
-          <li><b>02</b><h3>Separas</h3><p>Abonas <strong>solo el ${C.abonoPorcentaje}%</strong> por transferencia, Bre-B o tarjeta.</p></li>
+          <li><b>02</b><h3>Separas</h3><p>Pago 50-50: abonas <strong>el ${C.abonoPorcentaje}% de anticipo</strong> por transferencia, Bre-B o tarjeta.</p></li>
           <li><b>03</b><h3>Lo traemos</h3><p>Llega en <strong>${esc(C.diasEncargo)}</strong>. Te avisamos en cada paso.</p></li>
-          <li><b>04</b><h3>Lo recibes</h3><p>Pagas el saldo más el envío y te lo despachamos a tu ciudad con número de guía.</p></li>
+          <li><b>04</b><h3>Lo recibes</h3><p>Te lo despachamos a tu ciudad con número de guía y pagas el <strong>50% restante contra entrega</strong>.</p></li>
         </ol>
         <div class="cotizar">
           <div><h3>¿No encuentras lo que buscas?</h3><p>Envíanos una foto o el link de tu producto y te lo cotizamos.</p></div>
@@ -435,7 +435,7 @@
     const pill = (campo, val, txt) => `<button data-f="${campo}" data-v="${val}" aria-pressed="${filtro[campo] === val}">${txt}</button>`;
     return `
       <div class="cat-cab"><div class="in"><div class="miga"><a href="#inicio">Inicio</a> / Catálogo</div>
-        <h1 class="titulo">${esc(titulo)}</h1><p class="sub">Entrega inmediata o por encargo. Separa tus encargos con el ${C.abonoPorcentaje}%.</p></div></div>
+        <h1 class="titulo">${esc(titulo)}</h1><p class="sub">Entrega inmediata o por encargo. Pago 50-50: ${C.abonoPorcentaje}% de anticipo y ${100 - C.abonoPorcentaje}% contra entrega.</p></div></div>
       <div class="in">
         <div class="filtros" role="search">
           <div class="pills">${pill("genero", "", "Todos")}${pill("genero", "mujer", "Mujer")}${pill("genero", "hombre", "Hombre")}${pill("genero", "tecnologia", "Tecnología")}</div>
@@ -525,7 +525,7 @@
           ? `<div class="inmediata">Entrega inmediata: lo despachamos desde Colombia.</div>`
           : `<div class="separa"><p>${t.e === "pronto" ? "Llega pronto · sepáralo hoy con solo el" : "Por encargo · sepáralo hoy con solo el"} ${C.abonoPorcentaje}%</p>
              <b>${pesos(abono(p.precio * cant))}</b>
-             <p>${t.e === "pronto" ? "Ya viene en camino a Colombia." : `Llega en ${esc(C.diasEncargo)}.`} El saldo lo pagas cuando llegue.</p></div>`);
+             <p>${t.e === "pronto" ? "Ya viene en camino a Colombia." : `Llega en ${esc(C.diasEncargo)}.`} El otro ${100 - C.abonoPorcentaje}% lo pagas contra entrega.</p></div>`);
     };
     $$("[data-talla]", raiz).forEach((b) => b.addEventListener("click", () => { talla = Number(b.dataset.talla); q(".c-err").hidden = true; pintar(); }));
     $$("[data-q]", raiz).forEach((b) => b.addEventListener("click", () => {
@@ -631,13 +631,14 @@
         <div class="ficha__info">
           <div><span class="prod__marca">${esc(p.marca)}</span><h1>${esc(p.nombre)}</h1></div>
           <div class="ficha__precio">${pesos(p.precio)}</div>
+          <p class="ficha__pago"><b>Pago 50-50:</b> ${C.abonoPorcentaje}% de anticipo y ${100 - C.abonoPorcentaje}% contra entrega.</p>
           <p class="ficha__promo">Lleva ${DESC_DESDE} prendas y recibe <b>${DESC_PCT}% de descuento</b>.</p>
           ${bloqueCompra(p)}
           <a class="ficha__wa" target="_blank" rel="noopener" href="${waLink(`Hola ${C.nombre}, tengo una pregunta sobre: ${p.marca} ${p.nombre}`)}">¿Dudas? Pregúntanos por WhatsApp</a>
           <ul class="garantias">
             <li><b>Envíos a todo Colombia</b><span>Por ${esc(C.transportadoras.join(" o "))}</span></li>
             <li><b>100% original</b><span>Comprado directamente en Estados Unidos</span></li>
-            <li><b>Sepáralo con el ${C.abonoPorcentaje}%</b><span>Y pagas el saldo antes del despacho</span></li>
+            <li><b>Sepáralo con el ${C.abonoPorcentaje}%</b><span>Pago 50-50: el otro ${100 - C.abonoPorcentaje}% contra entrega</span></li>
             <li><b>Pago seguro</b><span>Transferencia, Bre-B o link de pago</span></li>
           </ul>
           ${p.descripcion ? `<div class="desc"><h2>Descripción del producto</h2>${parrafos(p.descripcion)}</div>` : ""}
@@ -717,7 +718,7 @@
       <div class="linea linea--total"><span>Productos</span><span>${pesos(sub)}</span></div>
       <div class="linea"><span>Envío nacional</span><span>${envio ? pesos(envio) : "Gratis"}</span></div>
       <div class="linea linea--abono"><span>Abono hoy (${C.abonoPorcentaje}%)</span><span>${pesos(ab)}</span></div>
-      <div class="linea"><span>Saldo antes del despacho</span><span>${pesos(sub - ab + envio)}</span></div>
+      <div class="linea"><span>Saldo contra entrega</span><span>${pesos(sub - ab + envio)}</span></div>
       <div class="linea linea--total"><span>Total</span><span>${pesos(sub + envio)}</span></div>`;
   }
 
@@ -802,7 +803,7 @@
     return [`Hola ${C.nombre}, hice el pedido *${pd.ref}*`, "", ...lineas, "",
       ...(desc ? [`Descuento ${DESC_PCT}% por ${DESC_DESDE}+ prendas: −${pesos(desc)}`] : []),
       `Productos: ${pesos(sub)}`, `Envío: ${pd.envio ? pesos(pd.envio) : "Gratis"}`,
-      `*Abono (${C.abonoPorcentaje}%): ${pesos(abono(sub))}*`, `Saldo antes del despacho: ${pesos(sub - abono(sub) + pd.envio)}`, "",
+      `*Abono (${C.abonoPorcentaje}%): ${pesos(abono(sub))}*`, `Saldo contra entrega: ${pesos(sub - abono(sub) + pd.envio)}`, "",
       `Nombre: ${pd.cliente.nombre}`, `Cédula: ${pd.cliente.cedula}`, `Celular: ${pd.cliente.celular}`,
       `Ciudad: ${pd.cliente.ciudad}`, `Dirección: ${pd.cliente.direccion}`, "", "Te envío el comprobante del abono."].join("\n");
   }
@@ -836,7 +837,7 @@
       <h2>Cómo comprar</h2>
       <ol>
         <li><b>Escoge tu producto</b> en la tienda o envíanos la foto o captura del producto que te gustó.</li>
-        <li><b>Programa tu compra</b> con un abono del ${C.abonoPorcentaje}% del valor total.</li>
+        <li><b>Programa tu compra</b> con un anticipo del ${C.abonoPorcentaje}%; el ${100 - C.abonoPorcentaje}% restante se paga contra entrega.</li>
         <li><b>Videollamada (opcional):</b> si quieres estar seguro de tu compra, revisa tu producto en vivo antes de confirmar.</li>
         <li><b>Rumbo a Colombia:</b> compramos y enviamos tu pedido desde Estados Unidos.</li>
         <li><b>Recíbelo:</b> entrega estimada en ${esc(C.diasEncargo)}.</li>
@@ -852,8 +853,8 @@
         <li>Los productos por encargo se compran bajo pedido. Una vez confirmado y abonado, no hay cancelaciones ni cambios.</li>
         <li>${esc(C.nombre)} es tu intermediario con las tiendas en Estados Unidos. <b>No aplican cambios por gusto, talla o color.</b></li>
         <li>Los tiempos de entrega son estimados y pueden variar por transporte, aduanas o disponibilidad.</li>
-        <li>Cuando te avisemos que tu pedido está listo, tendrás <b>${C.diasPagoSaldo} días calendario para pagar el saldo</b>.</li>
-        <li>Pasados los ${C.diasPagoSaldo} días sin pago o retiro, el pedido se considera abandonado y el abono no es reembolsable.</li>
+        <li><b>Pago 50-50:</b> pagas el ${C.abonoPorcentaje}% como anticipo para separar y el <b>${100 - C.abonoPorcentaje}% restante contra entrega</b> (el saldo incluye el envío).</li>
+        <li>Cuando te avisemos que tu pedido está listo, coordinamos la entrega. Pasados ${C.diasPagoSaldo} días calendario sin recibirlo, el pedido se considera abandonado y el abono no es reembolsable.</li>
         <li>Al confirmar tu pedido aceptas estas políticas.</li>
         <li>Aplica el derecho de retracto de la Ley 1480 de 2011 para ventas a distancia en Colombia, en los casos que la ley establece.</li>
       </ul>

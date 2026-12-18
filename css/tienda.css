@@ -513,3 +513,5 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   body.con-barra .wa { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 760px) { .anuncio { font-size: 10px; letter-spacing: .07em; padding-inline: 8px; white-space: nowrap; overflow: hidden; } }
+
+.ficha__pago { margin: 0; font-size: 14px; padding: 10px 14px; background: var(--gris-1); border-left: 3px solid var(--oro-osc); }
