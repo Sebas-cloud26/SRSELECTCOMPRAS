@@ -1,0 +1,34 @@
+# SR Select Shop · notas para Claude (leer al empezar cada sesión)
+
+## Cómo trabajar con el dueño
+- Llamarlo **"Jefe"**. Él me dice **"Claudia"**. Hablar en **español**, paso a paso, explicando simple (no es técnico; usa iPad/iPhone).
+- Pedirle capturas de pantalla cuando haga pasos en Cloudflare/Meta; yo no veo su pantalla.
+- Nunca pedirle contraseñas ni llaves por el chat: usar `request_credential` (formulario seguro).
+- Datos personales del Jefe (cédula, dirección, correo personal) NO van en el repositorio ni en servicios externos.
+- Ramas: desarrollar y subir en `claude/happy-thompson-ny18j0` (Cloudflare publica desde ahí). No crear PR salvo que lo pida.
+- No inventar testimonios, promociones ni descuentos. Fotos de producto deben mostrar el producto real (Ley 1480).
+
+## El negocio
+Personal shopper: compra en EE. UU. y vende en Colombia. Dos servicios: **entrega inmediata** (stock en Colombia) y **encargos USA** (15 a 20 días hábiles).
+Abono 50% para separar, el pedido se cierra por WhatsApp. Envío fijo $15.000, gratis en compras **superiores a $500.000**. Pago: transferencia Bancolombia, Bre-B, tarjeta/link de pago (+5%, datáfono Bold propio). Saldo: 15 días calendario tras avisar que está listo.
+Políticas ya cargadas en `#politicas` (borrador; el abogado debe revisar retracto Ley 1480 art. 47, garantía como intermediario, abono no reembolsable). Ver `PENDIENTES.md`.
+
+## Infraestructura (ya hecha)
+- Dominio **srselectshop.com** (comprado en Cloudflare). Tienda publicada en Cloudflare (Worker `srselectcompras`) desde GitHub. Vercel ya no se necesita.
+- Correo `ventas@srselectshop.com` por Email Routing → Gmail del Jefe (solo recibe; responder desde ese correo está pendiente).
+- Servidor y base D1 en `src/index.js` y `migrations/` (ver README). Panel real en `/panel`.
+- Llave API de Cloudflare: se guarda como "network secret" del entorno `srselectcompras` para `api.cloudflare.com` (si falla con "Invalid format for Authorization header", el valor se pegó con espacio/salto de línea: reemplazarlo en ajustes del entorno).
+
+## Meta (Facebook/Instagram) — hecho
+- **Píxel ID 1156025330657891** (no es secreto). Configurado en `js/config.js` (`metaPixelId`); código en `js/meta.js`.
+- Solo se activa si el cliente pulsa **Aceptar** en el aviso de cookies (Ley 1581/2012). Rechazar = no carga nada de Facebook. "Preferencias de cookies" en el pie.
+- Eventos: PageView, ViewContent, AddToCart, InitiateCheckout, **Lead** al confirmar pedido (la venta real se cierra por WhatsApp), Contact al tocar WhatsApp. No se envía cédula, dirección ni datos de pago.
+- Política de privacidad ya menciona cookies y publicidad.
+- **Pendiente (próxima sesión: pauta con Meta Business):** verificar el dominio srselectshop.com en Meta Business (registro TXT en Cloudflare DNS); API de Conversiones (enviar la compra real a Meta cuando el panel pase un pedido a "Abono recibido"); organizar campañas/pauta, públicos y presupuesto; probar eventos en "Probar eventos" del Administrador de eventos.
+- El Jefe prefiere probar en computador con la extensión Meta Pixel Helper.
+
+## Rendimiento (hecho el 18-dic-2026)
+PageSpeed móvil era 69 por CLS 0.875 (el pie saltaba al cargar productos). Arreglado con `#vista{min-height:100svh}` (CLS 0), logos y banners aligerados, preload de `hero-1.jpg`. Pendiente: reducir peso de videos; el panel debe reducir las fotos de producto al subirlas.
+
+## En curso
+Rediseño de la **ficha de producto** (`vProducto` / `enlazarProducto` en `js/tienda.js`): el Jefe la ve "muy básica" y enviará imágenes de ejemplo con anotaciones. Revisar cada cambio con él.
