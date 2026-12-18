@@ -434,3 +434,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 
 /* Rayas al piso del @ de Instagram, pegadas */
 .raya { letter-spacing: -.16em; padding-right: .16em; }
+
+/* Aviso de cookies */
+.cookies { position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 95; width: min(440px, calc(100% - 32px)); background: var(--negro); color: var(--gris-2); border: 1px solid var(--carbon); border-top: 2px solid var(--oro); border-radius: 8px; padding: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.4); }
+.cookies p { margin: 0 0 12px; font-size: 13.5px; line-height: 1.5; }
+.cookies a { color: var(--oro-claro); }
+.cookies__b { display: flex; gap: 10px; }
+.cookies__b .btn { flex: 1; min-height: 42px; padding: 0 12px; font-size: 12px; color: var(--blanco); }
+.cookies__b .btn--oro { color: var(--negro); }
+@media (max-width: 520px) { .cookies { left: 8px; right: 8px; width: auto; } }

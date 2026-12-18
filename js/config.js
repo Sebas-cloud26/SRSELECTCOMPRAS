@@ -8,6 +8,7 @@ window.SR_CONFIG = {
   whatsappVisible: "+57 319 568 3520",
   correo: "ventas@srselectshop.com",
   instagram: "srselect__",
+  metaPixelId: "1156025330657891",   // Píxel de Meta (Events Manager). Vacío = apagado
 
   abonoPorcentaje: 50,               // % de los productos que se paga para separar
   envio: 15000,                      // envío nacional fijo (COP)

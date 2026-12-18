@@ -42,3 +42,8 @@
 
 ## Fase 3
 - Ventana de bono "Gira y gana".
+
+## Meta (Facebook / Instagram)
+- Píxel 1156025330657891 conectado con aviso de permiso (hecho).
+- Pendiente: verificar el dominio srselectshop.com en Meta Business (registro TXT en Cloudflare).
+- Pendiente: API de Conversiones: enviar la compra real a Meta cuando el pedido pase a "Abono recibido" en el panel.

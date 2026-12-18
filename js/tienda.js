@@ -525,6 +525,7 @@
     $("#agregar").addEventListener("click", () => {
       if (talla === null) { $("#errTalla").hidden = false; return; }
       agregar(p.id, p.tallas[talla].t, p.tallas[talla].e, cant);
+      window.SR_META?.agregar(p, cant);
       abrir("#carrito");
     });
     pintar();
@@ -572,6 +573,7 @@
   function enlazarCheckout() {
     const f = $("#formPedido");
     if (!f) return;
+    window.SR_META?.iniciarPedido(carrito, subtotal());
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const boton = f.querySelector('button[type="submit"]');
@@ -609,6 +611,7 @@
       } catch (x) { /* sin conexión con el servidor: número local */ }
       if (!pedido.ref) pedido.ref = `SR-${new Date().getFullYear()}-${String(Math.floor(10000 + Math.random() * 90000))}`;
       guardar("sr_ultimo_pedido", pedido);
+      window.SR_META?.pedido(carrito, subtotal());
       carrito = [];
       actualizarCarrito();
       location.hash = "pedido";
@@ -694,6 +697,7 @@
       </ul>
 
       <h2>Privacidad</h2><p>Usamos tus datos solo para gestionar tus pedidos y, si lo autorizas, para enviarte novedades. Puedes pedir que los actualicemos o eliminemos escribiendo a ${esc(C.correo)}.</p>
+      <h2>Cookies y publicidad</h2><p>Si lo autorizas, usamos el píxel de Meta (Facebook e Instagram) para medir qué productos se visitan y mostrarte nuestros anuncios. No enviamos tu cédula, dirección ni datos de pago. Puedes cambiar tu decisión en cualquier momento desde "Preferencias de cookies", al final de la página.</p>
       <h2>Peticiones, quejas y reclamos</h2><p>Escríbenos a ${esc(C.correo)} o por WhatsApp al ${esc(C.whatsappVisible)}. Respondemos en máximo 15 días hábiles.</p>
     </div>`;
   }
@@ -712,6 +716,8 @@
     else { html = vInicio(); despues = () => { iniciarHero(); $$(".marcas__pista img").forEach((i) => i.complete && medirLogo(i)); }; arriba = h !== "encargos"; }
     vista.innerHTML = html;
     despues();
+    window.SR_META?.pagina();
+    if (h.startsWith("producto-")) { const pp = porId(h.slice(9)); if (pp) window.SR_META?.verProducto(pp); }
     document.title = h === "inicio" || h === "encargos" ? C.nombre : `${C.nombre} · ${h.split("-")[0][0].toUpperCase() + h.split("-")[0].slice(1)}`;
     if (arriba) window.scrollTo(0, 0);
     else requestAnimationFrame(() => $("#encargos")?.scrollIntoView());
