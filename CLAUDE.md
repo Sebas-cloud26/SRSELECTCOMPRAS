@@ -18,6 +18,7 @@ Políticas cargadas en `#politicas`. No poner en el sitio avisos de "pendiente d
 - Correo `ventas@srselectshop.com` por Email Routing → Gmail del Jefe (solo recibe; responder desde ese correo está pendiente).
 - Servidor y base D1 en `src/index.js` y `migrations/` (ver README). Panel real en `/panel`.
 - Llave API de Cloudflare: se guarda como "network secret" del entorno `srselectcompras` para `api.cloudflare.com` (si falla con "Invalid format for Authorization header", el valor se pegó con espacio/salto de línea: reemplazarlo en ajustes del entorno).
+  - **Verificada el 19-dic-2026: funciona** (cuenta, D1 `srselect-db` y Workers). Se puede aplicar migraciones y consultar la base de producción por la API (`/accounts/<id>/d1/database/<uuid>/query`); no hace falta mandar el header Authorization, el proxy lo pone. Cuenta `6821d14817c05b3c9fc2a3b6471f986c`, base `6beb3130-b389-4ef6-8acf-60edf6590954`. Las 5 migraciones existentes ya están aplicadas. Ojo: `/user/tokens/verify` da error aunque el token sirva (es una llave de cuenta).
 
 ## Meta (Facebook/Instagram) — hecho
 - **Píxel ID 1156025330657891** (no es secreto). Configurado en `js/config.js` (`metaPixelId`); código en `js/meta.js`.
