@@ -76,10 +76,6 @@
 .si { color: var(--ok); font-weight: 600; } .no { color: var(--gris-4); }
 
 .eti-est { display: inline-block; font-size: 12px; padding: 4px 10px; border-radius: 999px; white-space: nowrap; font-weight: 500; }
-.eti-est--gris { background: var(--gris-1); color: var(--gris-6); }
-.eti-est--oro { background: #F4EADB; color: var(--oro-osc); }
-.eti-est--negro { background: var(--negro); color: var(--blanco); }
-.eti-est--ok { background: #E3F1E8; color: var(--ok); }
 
 .filtros-p { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 14px; scrollbar-width: none; }
 .filtros-p button { flex: none; border: 1px solid var(--gris-2); background: var(--blanco); border-radius: 999px; padding: 8px 14px; font-size: 13px; cursor: pointer; white-space: nowrap; }
@@ -236,3 +232,41 @@ h2 .codigo { font-size: 14px; vertical-align: middle; margin-left: 6px; }
 .cup-usos { color: var(--gris-6); padding-bottom: 12px; }
 .cup-cod { text-transform: uppercase; }
 @media (max-width: 700px) { .cup-fila { grid-template-columns: 1fr 1fr; } }
+
+/* Un color por estado de pedido */
+.eti-est--pendiente { background: #FFF3CD; color: #8A6200; }
+.sel-est--pendiente { background: #FFF3CD !important; color: #8A6200; border: 2px solid #E0A800; font-weight: 600; }
+.filtros-p .fil-est--pendiente { border: 2px solid #E0A800; }
+.filtros-p .fil-est--pendiente.on { background: #FFF3CD; color: #8A6200; }
+.filtros-p .fil-est--pendiente.on span { color: #8A6200; }
+.eti-est--abonado { background: #DCEBFF; color: #17509E; }
+.sel-est--abonado { background: #DCEBFF !important; color: #17509E; border: 2px solid #2F7DE1; font-weight: 600; }
+.filtros-p .fil-est--abonado { border: 2px solid #2F7DE1; }
+.filtros-p .fil-est--abonado.on { background: #DCEBFF; color: #17509E; }
+.filtros-p .fil-est--abonado.on span { color: #17509E; }
+.eti-est--comprado { background: #EADDFB; color: #5B2A9E; }
+.sel-est--comprado { background: #EADDFB !important; color: #5B2A9E; border: 2px solid #8A55D6; font-weight: 600; }
+.filtros-p .fil-est--comprado { border: 2px solid #8A55D6; }
+.filtros-p .fil-est--comprado.on { background: #EADDFB; color: #5B2A9E; }
+.filtros-p .fil-est--comprado.on span { color: #5B2A9E; }
+.eti-est--camino { background: #D6F3F5; color: #0B6A72; }
+.sel-est--camino { background: #D6F3F5 !important; color: #0B6A72; border: 2px solid #16A9B5; font-weight: 600; }
+.filtros-p .fil-est--camino { border: 2px solid #16A9B5; }
+.filtros-p .fil-est--camino.on { background: #D6F3F5; color: #0B6A72; }
+.filtros-p .fil-est--camino.on span { color: #0B6A72; }
+.eti-est--listo { background: #FFE3CC; color: #9A4300; }
+.sel-est--listo { background: #FFE3CC !important; color: #9A4300; border: 2px solid #F08A24; font-weight: 600; }
+.filtros-p .fil-est--listo { border: 2px solid #F08A24; }
+.filtros-p .fil-est--listo.on { background: #FFE3CC; color: #9A4300; }
+.filtros-p .fil-est--listo.on span { color: #9A4300; }
+.eti-est--entregado { background: #DDF3E4; color: #1E6B3A; }
+.sel-est--entregado { background: #DDF3E4 !important; color: #1E6B3A; border: 2px solid #2E9E57; font-weight: 600; }
+.filtros-p .fil-est--entregado { border: 2px solid #2E9E57; }
+.filtros-p .fil-est--entregado.on { background: #DDF3E4; color: #1E6B3A; }
+.filtros-p .fil-est--entregado.on span { color: #1E6B3A; }
+.eti-est--cancelado { background: #FBDADA; color: #9B1C1C; }
+.sel-est--cancelado { background: #FBDADA !important; color: #9B1C1C; border: 2px solid #D93636; font-weight: 600; }
+.filtros-p .fil-est--cancelado { border: 2px solid #D93636; }
+.filtros-p .fil-est--cancelado.on { background: #FBDADA; color: #9B1C1C; }
+.filtros-p .fil-est--cancelado.on span { color: #9B1C1C; }
+.sel-est { border-radius: var(--radio); padding: 6px 8px; min-height: 38px; }

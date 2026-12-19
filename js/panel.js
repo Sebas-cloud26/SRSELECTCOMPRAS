@@ -53,13 +53,13 @@
   const QUE_VE = { dueno: "Todo (incluye portada, finanzas y equipo)", vendedor: "Resumen, pedidos e inventario", bodega: "Resumen e inventario" };
 
   const ESTADOS = [
-    { id: "pendiente", nombre: "Esperando abono", tono: "gris" },
-    { id: "abonado", nombre: "Abono recibido", tono: "oro" },
-    { id: "comprado", nombre: "Comprado en USA", tono: "oro" },
-    { id: "camino", nombre: "En camino a Colombia", tono: "oro" },
-    { id: "listo", nombre: "Saldo pagado, listo para despacho", tono: "negro" },
-    { id: "entregado", nombre: "Entregado", tono: "ok" },
-    { id: "cancelado", nombre: "Cancelado", tono: "gris" },
+    { id: "pendiente", nombre: "Esperando abono", tono: "pendiente" },
+    { id: "abonado", nombre: "Abono recibido", tono: "abonado" },
+    { id: "comprado", nombre: "Comprado en USA", tono: "comprado" },
+    { id: "camino", nombre: "En camino a Colombia", tono: "camino" },
+    { id: "listo", nombre: "Saldo pagado, listo para despacho", tono: "listo" },
+    { id: "entregado", nombre: "Entregado", tono: "entregado" },
+    { id: "cancelado", nombre: "Cancelado", tono: "cancelado" },
   ];
   const estadoPor = (id) => ESTADOS.find((e) => e.id === id) || ESTADOS[0];
   const etiqueta = (estado) => { const e = estadoPor(estado); return `<span class="eti-est eti-est--${e.tono}">${esc(e.nombre)}</span>`; };
@@ -276,7 +276,7 @@
           <td data-t="Total" class="num">${pesos(p.total)}<small>Abono ${pesos(p.abono)}</small></td>
           <td data-t="Pagado" class="num">${pesos(p.pagado)}</td>
           <td data-t="Estado">${editable && puede("pedidos:editar")
-            ? `<select data-ref="${esc(p.ref)}" aria-label="Estado de ${esc(p.ref)}">${ESTADOS.filter((e) => esJefe() || e.id !== "cancelado" || p.estado === "cancelado").map((e) => `<option value="${e.id}" ${e.id === p.estado ? "selected" : ""}>${esc(e.nombre)}</option>`).join("")}</select>`
+            ? `<select class="sel-est sel-est--${p.estado}" data-ref="${esc(p.ref)}" aria-label="Estado de ${esc(p.ref)}">${ESTADOS.filter((e) => esJefe() || e.id !== "cancelado" || p.estado === "cancelado").map((e) => `<option value="${e.id}" ${e.id === p.estado ? "selected" : ""}>${esc(e.nombre)}</option>`).join("")}</select>`
             : etiqueta(p.estado)}</td>
         </tr>`).join("")}</tbody></table></div>`;
   }
@@ -290,7 +290,7 @@
       `<div class="buscar-p"><input type="search" id="buscarPed" placeholder="Buscar por número, cliente, cédula, celular o ciudad" value="${esc(buscarPed)}" aria-label="Buscar pedido"></div>
       <div class="filtros-p">
         <button data-f="" class="${!filtroPedidos ? "on" : ""}">Todos <span>${D.pedidos.length}</span></button>
-        ${ESTADOS.map((e) => `<button data-f="${e.id}" class="${filtroPedidos === e.id ? "on" : ""}">${esc(e.nombre)} <span>${n(e.id)}</span></button>`).join("")}
+        ${ESTADOS.map((e) => `<button data-f="${e.id}" class="fil-est fil-est--${e.id} ${filtroPedidos === e.id ? "on" : ""}">${esc(e.nombre)} <span>${n(e.id)}</span></button>`).join("")}
       </div>
       <section class="caja">${tablaPedidos(lista, true)}</section>
       <p class="pista">Toca el número del pedido para ver los datos del cliente, registrar pagos, la guía y las notas.</p>`;
@@ -313,6 +313,7 @@
       try {
         await api("pedidos/" + p.ref, "PATCH", { estado: s.value });
         p.estado = s.value;
+        s.className = "sel-est sel-est--" + p.estado;
         aviso(`${p.ref}: ${estadoPor(p.estado).nombre}`);
       } catch (e) { s.value = antes; aviso(e.message); }
       s.disabled = false;
