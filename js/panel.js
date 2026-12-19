@@ -46,6 +46,7 @@
     pedidos: { nombre: "Pedidos", permiso: "pedidos", icono: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>' },
     inventario: { nombre: "Inventario", permiso: "productos", icono: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>' },
     portada: { nombre: "Portada y campañas", permiso: "portada", icono: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>' },
+    cupones: { nombre: "Cupones", permiso: "portada", icono: '<path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M14 6v12" stroke-dasharray="2 2"/>' },
     finanzas: { nombre: "Finanzas", permiso: "finanzas", icono: '<path d="M12 3v18"/><path d="M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/>' },
     equipo: { nombre: "Equipo y roles", permiso: "equipo", icono: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>' },
   };
@@ -69,6 +70,7 @@
   let sesion = null;      // { usuario, permisos }
   let D = {};              // datos cargados del servidor por sección
   const puede = (p) => sesion?.permisos.includes(p);
+  const esJefe = () => sesion?.usuario.rol === "dueno";
   const secciones = () => Object.keys(SECCIONES).filter((s) => puede(SECCIONES[s].permiso));
 
   /* ---------- Inicio de sesión ---------- */
@@ -220,6 +222,7 @@
     productos: async () => { D.productos = (await api("productos")).productos; },
     finanzas: async () => { D.finanzas = await api("finanzas?mes=" + (D.mes || hoy().slice(0, 7))); },
     equipo: async () => { D.equipo = (await api("equipo")).equipo; },
+    cupones: async () => { D.cupones = (await api("cupones")).cupones; },
     portada: async () => {
       const r = await fetch("/api/tienda", { cache: "no-store" });
       if (!r.ok) throw new Error("No se pudo cargar la portada.");
@@ -230,7 +233,7 @@
       }
     },
   };
-  const NECESITA = { resumen: ["productos"], pedidos: ["pedidos"], inventario: ["productos"], portada: ["portada", "productos"], finanzas: ["finanzas"], equipo: ["equipo"] };
+  const NECESITA = { resumen: ["productos"], pedidos: ["pedidos"], inventario: ["productos"], portada: ["portada", "productos"], cupones: ["cupones"], finanzas: ["finanzas"], equipo: ["equipo"] };
 
   /* ---------- Resumen ---------- */
   function vResumen() {
@@ -273,7 +276,7 @@
           <td data-t="Total" class="num">${pesos(p.total)}<small>Abono ${pesos(p.abono)}</small></td>
           <td data-t="Pagado" class="num">${pesos(p.pagado)}</td>
           <td data-t="Estado">${editable && puede("pedidos:editar")
-            ? `<select data-ref="${esc(p.ref)}" aria-label="Estado de ${esc(p.ref)}">${ESTADOS.map((e) => `<option value="${e.id}" ${e.id === p.estado ? "selected" : ""}>${esc(e.nombre)}</option>`).join("")}</select>`
+            ? `<select data-ref="${esc(p.ref)}" aria-label="Estado de ${esc(p.ref)}">${ESTADOS.filter((e) => esJefe() || e.id !== "cancelado" || p.estado === "cancelado").map((e) => `<option value="${e.id}" ${e.id === p.estado ? "selected" : ""}>${esc(e.nombre)}</option>`).join("")}</select>`
             : etiqueta(p.estado)}</td>
         </tr>`).join("")}</tbody></table></div>`;
   }
@@ -362,6 +365,13 @@
         <div class="modal__pie"><button class="btn btn--negro" type="submit">Guardar</button></div>
       </form>` : ""}
 
+      ${esJefe() ? `<div class="jefe-acc"><h3>Solo para el Jefe</h3>
+        <p class="pista">Si el cliente se arrepintió o devolvió el producto, usa <b>Cancelar</b> o <b>Devolución</b> (el pedido queda guardado y las unidades vuelven al inventario). <b>Borrar</b> lo elimina para siempre.</p>
+        <div class="jefe-acc__bt">
+          ${p.estado !== "cancelado" ? `<button type="button" class="btn btn--linea" id="pdCancelar">Cancelar pedido</button><button type="button" class="btn btn--linea" id="pdDevolucion">Registrar devolución</button>` : ""}
+          <button type="button" class="btn btn--peligro" id="pdBorrar">Borrar pedido</button>
+        </div></div>` : ""}
+
       <h3>Historial</h3>
       <ul class="tareas">${p.historial.map((h) => `<li>${fechaHora(h.fecha)} · ${esc(estadoPor(h.estado).nombre)}${h.quien ? " · " + esc(h.quien) : " · Cliente en la tienda"}</li>`).join("")}</ul>
     </div>`);
@@ -373,6 +383,17 @@
         cerrar(); aviso("Pago registrado"); await recargar(); abrirPedido(p.ref);
       });
     });
+    const accion = (id, texto, hacer, exito) => $(id, modal)?.addEventListener("click", async () => {
+      if (!confirm(texto)) return;
+      try { await hacer(); cerrar(); aviso(exito); await recargar(); } catch (e) { aviso(e.message); }
+    });
+    const nota = (t) => ((p.notas ? p.notas + "\n" : "") + `[${t} · ${hoy()}]`);
+    accion("#pdCancelar", `¿Cancelar el pedido ${p.ref}? Las unidades de entrega inmediata vuelven al inventario.`,
+      () => api("pedidos/" + p.ref, "PATCH", { estado: "cancelado", notas: nota("CANCELADO") }), "Pedido cancelado");
+    accion("#pdDevolucion", `¿Registrar la devolución del pedido ${p.ref}? Queda como cancelado y las unidades vuelven al inventario. Recuerda registrar el reembolso, si lo hubo, en Finanzas.`,
+      () => api("pedidos/" + p.ref, "PATCH", { estado: "cancelado", notas: nota("DEVOLUCIÓN") }), "Devolución registrada");
+    accion("#pdBorrar", `¿BORRAR el pedido ${p.ref} para siempre? Se eliminan también sus pagos y su historial. Esto no se puede deshacer.`,
+      () => api("pedidos/" + p.ref, "DELETE"), "Pedido borrado");
     $("#formDatos", modal)?.addEventListener("submit", (e) => {
       e.preventDefault();
       enviando(e.target, "#errDatos", async () => {
@@ -453,8 +474,13 @@
       <p class="error" id="errFicha" hidden></p>
       <div class="modal__pie">
         <button class="btn btn--negro" type="submit">${nuevo ? "Publicar producto" : "Guardar cambios"}</button>
+        ${!nuevo && esJefe() ? `<button type="button" class="btn btn--peligro" id="pBorrar">Borrar producto</button>` : ""}
       </div>
     </form>`);
+    $("#pBorrar", modal)?.addEventListener("click", async () => {
+      if (!confirm(`¿Borrar "${p.nombre}" para siempre? Desaparece de la tienda y del inventario (los pedidos viejos conservan su nombre). Si solo quieres quitarlo de la tienda, desmarca "Publicado".`)) return;
+      try { await api("productos/" + p.id + "?definitivo=1", "DELETE"); cerrar(); aviso("Producto borrado"); recargar(); } catch (e) { aviso(e.message); }
+    });
     $("#pNombre", modal).focus();
 
     let fotos = [...d.fotos];
@@ -675,6 +701,30 @@
     }));
   }
 
+  /* ---------- Cupones ---------- */
+  function vCupones() {
+    const fila = (c, i) => `<div class="cup-fila" data-i="${i}">
+      <div class="campo"><label>Código</label><input class="cup-cod" value="${esc(c.codigo)}" maxlength="20" placeholder="Ej. ANA10" autocapitalize="characters"></div>
+      <div class="campo"><label>Descuento %</label><input class="cup-pct" inputmode="numeric" value="${esc(c.porcentaje)}" maxlength="2"></div>
+      <label class="interr"><input type="checkbox" class="cup-act" ${c.activo ? "checked" : ""}><span>Activo</span></label>
+      <small class="cup-usos">${c.usos != null ? `${c.usos} pedido${c.usos === 1 ? "" : "s"}` : "nuevo"}</small>
+      <button type="button" class="btn btn--linea cup-x" aria-label="Quitar">Quitar</button></div>`;
+    return cabeza("Cupones", "Códigos de descuento para influencers y campañas", `<button class="btn btn--negro" id="cupGuardar">Guardar</button>`) +
+      `<section class="caja"><div id="cupLista">${D.cupones.map(fila).join("") || `<p class="vacio">Aún no hay cupones.</p>`}</div>
+        <p><button class="btn btn--linea" id="cupNuevo">+ Agregar cupón</button></p></section>
+      <p class="pista">El cliente escribe el código al pagar. El cupón <b>no se suma</b> al 10% por 3 prendas: se aplica el descuento más alto. Para pausar un código, desmarca <b>Activo</b>. Los pedidos con cupón quedan marcados en la dirección ("[CUPÓN CÓDIGO]") y aquí ves cuántos lleva cada uno. Recuerda tocar <b>Guardar</b>.</p>`;
+  }
+  function enlazarCupones() {
+    const leerFilas = () => $$(".cup-fila").map((f) => ({ codigo: $(".cup-cod", f).value.trim().toUpperCase(), porcentaje: Number($(".cup-pct", f).value), activo: $(".cup-act", f).checked, usos: D.cupones[Number(f.dataset.i)]?.usos }));
+    $("#cupNuevo").addEventListener("click", () => { D.cupones = [...leerFilas(), { codigo: "", porcentaje: 10, activo: true }]; dibujar("cupones"); });
+    $$(".cup-x").forEach((b) => b.addEventListener("click", () => { const i = Number(b.closest(".cup-fila").dataset.i); const l = leerFilas(); l.splice(i, 1); D.cupones = l; dibujar("cupones"); }));
+    $("#cupGuardar").addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try { D.cupones = (await api("cupones", "PUT", { cupones: leerFilas() })).cupones; aviso("Cupones guardados"); dibujar("cupones"); }
+      catch (x) { aviso(x.message); e.target.disabled = false; }
+    });
+  }
+
   /* ---------- Finanzas ---------- */
   function vFinanzas() {
     const f = D.finanzas;
@@ -807,7 +857,7 @@
   /* ---------- Enrutador ---------- */
   const VISTAS = {
     resumen: [vResumen, enlazarVerPedido], pedidos: [vPedidos, () => { enlazarPedidos(); enlazarVerPedido(); }],
-    inventario: [vInventario, enlazarInventario], portada: [vPortada, enlazarPortada], finanzas: [vFinanzas, enlazarFinanzas], equipo: [vEquipo, enlazarEquipo],
+    inventario: [vInventario, enlazarInventario], portada: [vPortada, enlazarPortada], cupones: [vCupones, enlazarCupones], finanzas: [vFinanzas, enlazarFinanzas], equipo: [vEquipo, enlazarEquipo],
   };
   let cambiandoClave = false;
   let pidiendo = 0;

@@ -533,3 +533,25 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .modo__op input { margin-top: 4px; accent-color: var(--negro); }
 .modo__op b { display: block; font-size: 15px; }
 .modo__op small { color: var(--gris-6); font-size: 13px; }
+
+/* Regalo (icono), premio de envío gratis, cupón */
+.regalo__ico { flex: none; color: var(--oro-osc); }
+.regalo { align-items: center; }
+.regalo > div { flex: 1; min-width: 0; }
+.premio { width: max-content; position: fixed; left: 50%; top: 18px; z-index: 120; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: var(--negro); color: var(--blanco); border: 1px solid var(--oro-osc); padding: 12px 18px; border-radius: 999px; box-shadow: 0 10px 30px rgba(0,0,0,.35); animation: premioEntra .6s cubic-bezier(.2,1.4,.4,1) both; max-width: calc(100vw - 24px); }
+.premio b { display: block; font-size: 14px; color: var(--oro-claro); }
+.premio small { color: var(--gris-4); font-size: 12px; }
+.premio__ico { font-size: 26px; display: inline-block; animation: premioGira 1s ease .3s 2; }
+.premio.sale { animation: premioSale .45s ease forwards; }
+.premio::after { content: "✦ ✧ ✦"; position: absolute; left: 50%; top: -14px; transform: translateX(-50%); color: var(--oro-claro); font-size: 14px; letter-spacing: 18px; animation: premioBrillo 1.4s ease both; }
+@keyframes premioEntra { from { opacity: 0; transform: translate(-50%, -40px) scale(.7); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes premioSale { to { opacity: 0; transform: translate(-50%, -30px) scale(.9); } }
+@keyframes premioGira { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-16deg) scale(1.15); } 75% { transform: rotate(16deg) scale(1.15); } }
+@keyframes premioBrillo { 0% { opacity: 0; top: 6px; } 50% { opacity: 1; } 100% { opacity: 0; top: -22px; } }
+.cupon label { font-size: 14px; font-weight: 600; display: block; margin-bottom: 6px; }
+.cupon__fila { display: flex; gap: 8px; }
+.cupon__fila input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--gris-2); border-radius: var(--radio); text-transform: uppercase; font-size: 16px; }
+.cupon__fila .btn { min-height: 44px; padding: 0 18px; }
+.cupon__msg { margin: 6px 0 0; font-size: 13px; min-height: 18px; }
+.cupon__msg--ok { color: var(--ok); } .cupon__msg--mal { color: #B3261E; }
+@media (prefers-reduced-motion: reduce) { .premio, .premio__ico, .premio::after { animation: none; } }

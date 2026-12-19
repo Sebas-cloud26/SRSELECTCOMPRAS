@@ -99,7 +99,9 @@ async function configuracion(env) {
   // Valores fijos del negocio (mandan sobre lo guardado en la base)
   return { ...Object.fromEntries(results.map((r) => [r.clave, JSON.parse(r.valor)])), envio: ENVIO_NACIONAL, regaloValor: EMPAQUE_REGALO };
 }
-const ENVIO_NACIONAL = 20000, EMPAQUE_REGALO = 9900;
+const ENVIO_NACIONAL = 15000, EMPAQUE_REGALO = 9900;
+// Bogotá tiene envío gratis (acepta "Bogotá", "bogota", "Bogotá D.C.", etc.)
+const esBogota = (ciudad) => /^bogota\b/.test(String(ciudad || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase());
 
 /* ---------- Enrutador ---------- */
 async function api(request, env, url, ctx) {
@@ -110,6 +112,7 @@ async function api(request, env, url, ctx) {
   // Público
   if (ruta === "/api/tienda" && m === "GET") return tienda(env);
   if (ruta === "/api/pedidos" && m === "POST") return crearPedido(request, env, ctx);
+  if (ruta === "/api/cupon" && m === "POST") return validarCupon(request, env);
   if (ruta === "/api/inventario.csv" && m === "GET") return inventarioCsv(env, url);
 
   // Sesión
@@ -124,12 +127,14 @@ async function api(request, env, url, ctx) {
 
   const puede = (p) => PERMISOS[yo.rol]?.includes(p) || falla(403, "Tu rol no tiene acceso a esta sección.");
   let x;
+  const soloDueno = (u) => u.rol === "dueno" || falla(403, "Solo el Jefe puede hacer esto.");
 
   if (ruta === "/api/panel/pedidos" && m === "GET") { puede("pedidos"); return listarPedidos(env, url); }
   if ((x = ruta.match(/^\/api\/panel\/pedidos\/(SR-[\w-]+)$/))) {
     puede("pedidos");
     if (m === "GET") return verPedido(env, x[1]);
     if (m === "PATCH") { puede("pedidos:editar"); return editarPedido(request, env, yo, x[1]); }
+    if (m === "DELETE") { soloDueno(yo); return borrarPedido(env, x[1]); }
   }
   if ((x = ruta.match(/^\/api\/panel\/pedidos\/(SR-[\w-]+)\/pagos$/)) && m === "POST") { puede("finanzas"); return registrarPago(request, env, yo, x[1]); }
 
@@ -139,9 +144,12 @@ async function api(request, env, url, ctx) {
   if ((x = ruta.match(/^\/api\/panel\/productos\/(\d+)$/))) {
     puede("productos:editar");
     if (m === "PUT") return guardarProducto(request, env, Number(x[1]));
+    if (m === "DELETE" && url.searchParams.get("definitivo") === "1") { soloDueno(yo); return borrarProducto(env, Number(x[1])); }
     if (m === "DELETE") return ocultarProducto(env, Number(x[1]));
   }
 
+  if (ruta === "/api/panel/cupones" && m === "GET") { puede("portada"); return listarCupones(env); }
+  if (ruta === "/api/panel/cupones" && m === "PUT") { puede("portada"); return guardarCupones(request, env); }
   if ((x = ruta.match(/^\/api\/panel\/config\/(\w+)$/)) && m === "PUT") { puede("portada"); return guardarConfig(request, env, x[1]); }
   if (ruta === "/api/panel/videos" && m === "POST") { puede("portada"); return subirFoto(request, env, true); }
 
@@ -187,6 +195,7 @@ async function tienda(env) {
     // Solo se avisa "últimas unidades" cuando de verdad quedan 3 o menos
     p.tallas = p.tallas.map(({ t, e, stock }) => (e === "disponible" && stock > 0 && stock <= 3 ? { t, e, q: stock } : { t, e }));
   }
+  delete cfg.cupones; // los códigos de descuento nunca se publican
   return json({ productos, config: cfg }, 200, { "cache-control": "public, max-age=30" });
 }
 
@@ -194,7 +203,8 @@ async function tienda(env) {
 const DESC_DESDE = 3, DESC_PCT = 10;
 const descuentoDe = (bruto, unidades) => (unidades >= DESC_DESDE ? Math.round((bruto * DESC_PCT) / 100) : 0);
 
-function costoEnvio(cfg, subtotal) {
+function costoEnvio(cfg, subtotal, ciudad) {
+  if (esBogota(ciudad)) return 0;
   if (cfg.envioGratisDesde != null && subtotal > cfg.envioGratisDesde) return 0;
   return cfg.envio;
 }
@@ -249,9 +259,19 @@ async function crearPedido(request, env, ctx) {
   }
 
   const bruto = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
-  const descuento = descuentoDe(bruto, items.reduce((s, i) => s + i.cantidad, 0));
+  const porVolumen = descuentoDe(bruto, items.reduce((s, i) => s + i.cantidad, 0));
+  // Cupón (influencers): no se suma al descuento por 3 prendas, se aplica el que más le convenga al cliente
+  let cupon = null;
+  const codigoCupon = texto(d.cupon, 30).toUpperCase();
+  if (codigoCupon) {
+    cupon = (await leerCupones(env)).find((c) => c.activo && c.codigo === codigoCupon);
+    if (!cupon) falla(400, "Ese cupón no existe o ya no está vigente.");
+  }
+  const porCupon = cupon ? Math.round((bruto * cupon.porcentaje) / 100) : 0;
+  const usaCupon = cupon && porCupon >= porVolumen;
+  const descuento = usaCupon ? porCupon : porVolumen;
   const subtotal = bruto - descuento; // el subtotal guardado ya trae el descuento aplicado
-  const envio = costoEnvio(cfg, subtotal);
+  const envio = costoEnvio(cfg, subtotal, cliente.ciudad);
   const regalo = d.regalo === true;
   const empaque = regalo ? EMPAQUE_REGALO : 0;
   const total = subtotal + envio + empaque;
@@ -259,7 +279,7 @@ async function crearPedido(request, env, ctx) {
   const pagoTotal = d.modalidad === "total";
   const abono = pagoTotal ? total : Math.round((subtotal * cfg.abonoPorcentaje) / 100);
   const porcentaje = pagoTotal ? 100 : cfg.abonoPorcentaje;
-  const direccionFinal = (regalo ? "[REGALO: empacar como regalo] " : "") + cliente.direccion;
+  const direccionFinal = (usaCupon ? `[CUPÓN ${cupon.codigo} -${cupon.porcentaje}%] ` : "") + (regalo ? "[REGALO: empacar como regalo] " : "") + cliente.direccion;
   const anio = new Date().getUTCFullYear();
 
   for (let intento = 0; intento < 5; intento++) {
@@ -278,8 +298,8 @@ async function crearPedido(request, env, ctx) {
         ).bind(fila.id, i.producto_id, i.codigo || null, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad)),
         env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado) VALUES (?, 'pendiente')").bind(fila.id),
       ]);
-      ctx?.waitUntil(avisarPedido(env, { ref, cliente, items, subtotal, descuento, envio, regalo, empaque, pagoTotal, abono, total }).catch((e) => console.error("correo", e)));
-      return json({ ref, subtotal, descuento, envio, regalo, empaque, modalidad: pagoTotal ? "total" : "50-50", abono, total, abonoPorcentaje: porcentaje, items }, 201);
+      ctx?.waitUntil(avisarPedido(env, { ref, cliente, cupon: usaCupon ? cupon : null, items, subtotal, descuento, envio, regalo, empaque, pagoTotal, abono, total }).catch((e) => console.error("correo", e)));
+      return json({ ref, subtotal, descuento, envio, regalo, empaque, cupon: usaCupon ? { codigo: cupon.codigo, porcentaje: cupon.porcentaje } : null, modalidad: pagoTotal ? "total" : "50-50", abono, total, abonoPorcentaje: porcentaje, items }, 201);
     } catch (e) {
       if (!String(e.message).includes("UNIQUE")) throw e; // referencia repetida: probar otra
     }
@@ -300,7 +320,7 @@ async function avisarPedido(env, p) {
   const texto = [
     `Nuevo pedido ${p.ref}`, "",
     ...lineas, "",
-    ...(p.descuento ? [`Descuento 3 prendas (${DESC_PCT}%): -${pesosTxt(p.descuento)}`] : []),
+    ...(p.descuento ? [`Descuento${p.cupon ? ` con cupón ${p.cupon.codigo} (${p.cupon.porcentaje}%)` : ` 3 prendas (${DESC_PCT}%)`}: -${pesosTxt(p.descuento)}`] : []),
     `Productos: ${pesosTxt(p.subtotal)}`, `Envío: ${p.envio ? pesosTxt(p.envio) : "Gratis"}`,
     ...(p.regalo ? [`Empaque de regalo: ${pesosTxt(p.empaque)}`] : []),
     `Modalidad: ${p.pagoTotal ? "PAGO TOTAL" : "Pago 50-50 (50% anticipo, 50% contra entrega)"}`,
@@ -427,6 +447,7 @@ async function editarPedido(request, env, yo, ref) {
   const cambios = [], valores = [], extra = [];
   if (d.estado !== undefined) {
     if (!ESTADOS_PEDIDO.includes(d.estado)) falla(400, "Estado no válido.");
+    if (d.estado === "cancelado" && yo.rol !== "dueno") falla(403, "Solo el Jefe puede cancelar pedidos.");
     if (d.estado !== p.estado) {
       cambios.push("estado = ?"); valores.push(d.estado);
       extra.push(env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado, usuario_id) VALUES (?,?,?)").bind(p.id, d.estado, yo.id));
@@ -441,6 +462,62 @@ async function editarPedido(request, env, yo, ref) {
     ...extra,
   ]);
   return verPedido(env, ref);
+}
+
+// Borrar un pedido del todo (solo el Jefe). Devuelve las unidades al inventario si estaban descontadas.
+async function borrarPedido(env, ref) {
+  const p = await env.DB.prepare("SELECT id, estado, stock_descontado FROM pedidos WHERE ref = ?").bind(ref).first();
+  if (!p) falla(404, "Pedido no encontrado.");
+  const ops = p.stock_descontado ? await movimientoStock(env, p, "cancelado") : [];
+  await env.DB.batch([
+    ...ops,
+    env.DB.prepare("DELETE FROM pedido_items WHERE pedido_id = ?").bind(p.id),
+    env.DB.prepare("DELETE FROM pedido_historial WHERE pedido_id = ?").bind(p.id),
+    env.DB.prepare("DELETE FROM pagos WHERE pedido_id = ?").bind(p.id),
+    env.DB.prepare("DELETE FROM pedidos WHERE id = ?").bind(p.id),
+  ]);
+  return json({ ok: true });
+}
+
+/* ---------- Cupones de descuento (se guardan en la tabla de configuración, sin tabla nueva) ---------- */
+async function leerCupones(env) {
+  const r = await env.DB.prepare("SELECT valor FROM configuracion WHERE clave = 'cupones'").first();
+  try { return r ? JSON.parse(r.valor) : []; } catch (e) { return []; }
+}
+
+async function validarCupon(request, env) {
+  await limitar(env.LIMITE_ENTRAR, request, "Demasiados intentos. Espera un minuto.");
+  const d = await cuerpo(request);
+  const codigo = texto(d.codigo, 30).toUpperCase();
+  const c = codigo && (await leerCupones(env)).find((x) => x.activo && x.codigo === codigo);
+  if (!c) falla(404, "Ese cupón no existe o ya no está vigente.");
+  return json({ ok: true, codigo: c.codigo, porcentaje: c.porcentaje });
+}
+
+async function listarCupones(env) {
+  const lista = await leerCupones(env);
+  const conUsos = await Promise.all(lista.map(async (c) => {
+    const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE estado <> 'cancelado' AND direccion LIKE ?").bind(`[CUPÓN ${c.codigo} %`).first();
+    return { ...c, usos: r.n };
+  }));
+  return json({ cupones: conUsos });
+}
+
+async function guardarCupones(request, env) {
+  const d = await cuerpo(request);
+  const lista = (Array.isArray(d.cupones) ? d.cupones : []).slice(0, 60).map((c) => ({
+    codigo: texto(c.codigo, 20).toUpperCase().replace(/[^A-Z0-9_-]/g, ""),
+    porcentaje: Math.round(Number(c.porcentaje)),
+    activo: c.activo !== false,
+  }));
+  for (const c of lista) {
+    if (c.codigo.length < 3) falla(400, "Cada código necesita al menos 3 letras o números (sin espacios).");
+    if (!(c.porcentaje >= 1 && c.porcentaje <= 60)) falla(400, `El descuento de ${c.codigo} debe estar entre 1% y 60%.`);
+  }
+  if (new Set(lista.map((c) => c.codigo)).size !== lista.length) falla(400, "Hay códigos repetidos.");
+  await env.DB.prepare(`INSERT INTO configuracion (clave, valor, actualizado) VALUES ('cupones', ?, ?)
+    ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado`).bind(JSON.stringify(lista), ahora()).run();
+  return listarCupones(env);
 }
 
 // Unidades de entrega inmediata: se restan cuando el pedido pasa de "Esperando abono" a cualquier
@@ -579,6 +656,20 @@ async function guardarProducto(request, env, id) {
 async function ocultarProducto(env, id) {
   const r = await env.DB.prepare("UPDATE productos SET publicado = 0, actualizado = ? WHERE id = ?").bind(ahora(), id).run();
   if (!r.meta.changes) falla(404, "Producto no encontrado.");
+  return json({ ok: true });
+}
+
+// Borrar un producto del todo (solo el Jefe). Los pedidos viejos conservan el nombre y el precio.
+async function borrarProducto(env, id) {
+  const { results: fotos } = await env.DB.prepare("SELECT url FROM producto_fotos WHERE producto_id = ?").bind(id).all();
+  const [, , , r] = await env.DB.batch([
+    env.DB.prepare("UPDATE pedido_items SET producto_id = NULL WHERE producto_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM producto_tallas WHERE producto_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM producto_fotos WHERE producto_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM productos WHERE id = ?").bind(id),
+  ]);
+  if (!r.meta.changes) falla(404, "Producto no encontrado.");
+  for (const f of fotos) if (f.url.startsWith("/fotos/")) { try { await env.FOTOS.delete(f.url.slice(7)); } catch (e) {} }
   return json({ ok: true });
 }
 

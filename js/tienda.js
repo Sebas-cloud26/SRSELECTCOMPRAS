@@ -77,11 +77,17 @@
   const totalUnidades = () => carrito.reduce((s, i) => s + i.cant, 0);
   // 3 prendas o más = 10% de descuento (el servidor calcula lo mismo)
   const DESC_DESDE = 3, DESC_PCT = 10;
-  const valores = (items) => {
+  let cuponActual = leer("sr_cupon", null); // { codigo, porcentaje } validado con el servidor
+  // El cupón no se suma al descuento por 3 prendas: se aplica el más alto
+  const valores = (items, cup = cuponActual) => {
     const bruto = items.reduce((s, i) => s + (porId(i.id)?.precio || 0) * i.cant, 0);
     const uds = items.reduce((s, i) => s + i.cant, 0);
-    const desc = uds >= DESC_DESDE ? Math.round((bruto * DESC_PCT) / 100) : 0;
-    return { bruto, desc, sub: bruto - desc, uds };
+    const vol = uds >= DESC_DESDE ? Math.round((bruto * DESC_PCT) / 100) : 0;
+    const cp = cup ? Math.round((bruto * cup.porcentaje) / 100) : 0;
+    const conCupon = cp > 0 && cp >= vol;
+    const desc = conCupon ? cp : vol;
+    const etiqueta = conCupon ? `Cupón ${cup.codigo} (${cup.porcentaje}%)` : `Descuento ${DESC_PCT}% (${DESC_DESDE}+ prendas)`;
+    return { bruto, desc, sub: bruto - desc, uds, etiqueta };
   };
   const subtotal = () => valores(carrito).sub;
   const REGALO = C.regaloValor || 9900;
@@ -89,15 +95,17 @@
   let modalidad = leer("sr_modalidad", "50-50") === "total" ? "total" : "50-50";
   // Todo el cálculo del pedido: descuento, envío, regalo y pago (50-50 o total)
   const calc = (items, o = {}) => {
-    const v = valores(items);
-    const envio = o.envio ?? costoEnvio(v.sub);
+    const v = valores(items, "cupon" in o ? o.cupon : cuponActual);
+    const envio = o.envio ?? costoEnvio(v.sub, o.ciudad ?? leer("sr_cliente", {}).ciudad);
     const reg = o.regalo ? REGALO : 0;
     const total = v.sub + envio + reg;
     const modo = o.modalidad === "total" ? "total" : "50-50";
     const ab = modo === "total" ? total : abono(v.sub);
     return { ...v, envio, reg, total, modo, ab, saldo: total - ab };
   };
-  const costoEnvio = (sub) => (C.envioGratisDesde && sub > C.envioGratisDesde ? 0 : C.envio);
+  const esBogota = (c) => /^bogota\b/.test(String(c || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase());
+  // Gratis en Bogotá y en compras superiores a $500.000; al resto del país, tarifa fija
+  const costoEnvio = (sub, ciudad) => (esBogota(ciudad) || (C.envioGratisDesde && sub > C.envioGratisDesde) ? 0 : C.envio);
 
   function agregar(id, talla, estado, cant) {
     const item = carrito.find((i) => i.id === id && i.talla === talla);
@@ -106,6 +114,18 @@
     actualizarCarrito();
     const b = $("#abrirCarrito");
     b.classList.remove("salta"); void b.offsetWidth; b.classList.add("salta");
+  }
+
+  let gratisPrev = null;
+  function premioEnvio() {
+    $(".premio")?.remove();
+    const el = document.createElement("div");
+    el.className = "premio";
+    el.setAttribute("role", "status");
+    el.innerHTML = `<span class="premio__ico">🎁</span><span><b>¡Ganaste envío gratis!</b><small>Tu compra superó ${pesos(C.envioGratisDesde)}</small></span>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.classList.add("sale"), 3200);
+    setTimeout(() => el.remove(), 3700);
   }
 
   function actualizarCarrito() {
@@ -123,6 +143,8 @@
     const gratis = !meta || v0.sub > meta;
     const barra = meta ? `<div class="envbar"><p>${gratis ? "🎉 ¡Tienes <b>envío gratis</b>!" : `Te faltan <b>${pesos(faltaEnvio)}</b> para tu <b>envío gratis</b>`}</p>
       <div class="envbar__t" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round((v0.sub / meta) * 100))}"><i style="width:${Math.min(100, (v0.sub / meta) * 100)}%"></i></div></div>` : "";
+    if (gratisPrev === false && gratis && meta) premioEnvio();
+    gratisPrev = gratis;
     items.innerHTML = barra + carrito.map((i, n) => {
       const p = porId(i.id);
       return `<div class="c-item">
@@ -135,14 +157,14 @@
     const v = valores(carrito), sub = v.sub;
     const falta = DESC_DESDE - v.uds;
     pie.innerHTML = `
-      <div class="regalo"><div><b>¿Es para regalo? ${pesos(REGALO)}</b><small>Lo empacamos como regalo</small></div>
+      <div class="regalo"><svg class="regalo__ico" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="9" width="17" height="11" rx="1.5"/><path d="M3.5 13h17M12 9v11"/><path d="M12 9c-1.2-3.8-5.5-4.2-5.5-1.8 0 1.6 2.4 1.8 5.5 1.8zm0 0c1.2-3.8 5.5-4.2 5.5-1.8 0 1.6-2.4 1.8-5.5 1.8z"/></svg><div><b>¿Es para regalo? ${pesos(REGALO)}</b><small>Lo empacamos como regalo</small></div>
         <button class="btn btn--linea" data-regalo>${regalo ? "Quitar" : "+ Añadir"}</button></div>
       ${regalo ? `<div class="linea"><span>Empaque de regalo</span><span>${pesos(REGALO)}</span></div>` : ""}
-      ${v.desc ? `<div class="linea linea--desc"><span>Descuento ${DESC_PCT}% (${DESC_DESDE}+ prendas)</span><span>−${pesos(v.desc)}</span></div>`
+      ${v.desc ? `<div class="linea linea--desc"><span>${esc(v.etiqueta)}</span><span>−${pesos(v.desc)}</span></div>`
         : `<p class="c-pista">Agrega ${falta} prenda${falta > 1 ? "s" : ""} más y recibe ${DESC_PCT}% de descuento.</p>`}
       <div class="linea"><span>Subtotal</span><span>${pesos(sub)}</span></div>
       <div class="linea linea--abono"><span>Pago 50-50: hoy ${C.abonoPorcentaje}%</span><span>${pesos(abono(sub))}</span></div>
-      <p class="c-pista c-pista--gris">El envío se calcula al finalizar. También puedes pagar el total.</p>
+      <p class="c-pista c-pista--gris">El envío se calcula al finalizar (gratis en Bogotá). También puedes pagar el total.</p>
       <a class="btn btn--oro btn--ancho" href="#checkout" data-cerrar>Continuar</a>`;
   }
 
@@ -231,7 +253,7 @@
   let nAnuncio = 0;
   const mensajesBarra = () => [
     `Compra ${DESC_DESDE} prendas y recibe ${DESC_PCT}% de descuento`,
-    `Envío gratis en compras superiores a ${pesos(C.envioGratisDesde || 500000)}`,
+    `Envío gratis en Bogotá y en compras superiores a ${pesos(C.envioGratisDesde || 500000)}`,
     ...(C.anuncios || []).filter((t) => !/env[ií]o gratis|descuento/i.test(t)),
   ];
   const anuncio = () => { const m = mensajesBarra(); $("#anuncio").innerHTML = `<span>${esc(m[nAnuncio % m.length])}</span>`; nAnuncio++; };
@@ -357,7 +379,7 @@
       <section class="garantias" aria-label="Por qué comprar con nosotros"><ul>
         <li>${ICONOS.check}<span>Productos 100% originales</span></li>
         <li>${ICONOS.avion}<span>Encargos USA en ${esc(C.diasEncargo)}</span></li>
-        <li>${ICONOS.caja}<span>${C.envioGratisDesde ? "Envío gratis sobre " + pesos(C.envioGratisDesde) : "Envíos a toda Colombia"}</span></li>
+        <li>${ICONOS.caja}<span>${C.envioGratisDesde ? "Envío gratis en Bogotá y sobre " + pesos(C.envioGratisDesde) : "Envíos a toda Colombia"}</span></li>
       </ul></section>
       <section class="marcas" aria-label="Marcas"><div class="marcas__pista">${pista}</div></section>
       ${campanas}
@@ -733,10 +755,10 @@
   });
 
   function resumenHTML(items, envio, o = {}) {
-    const r = calc(items, { envio, regalo: o.regalo, modalidad: o.modalidad });
+    const r = calc(items, { envio, regalo: o.regalo, modalidad: o.modalidad, ciudad: o.ciudad, ...("cupon" in o ? { cupon: o.cupon } : {}) });
     return `
       ${items.map((i) => { const p = porId(i.id); return `<div class="r-item"><span>${i.cant} × ${esc(p.nombre)} · ${esc(i.talla)}</span><span>${pesos(p.precio * i.cant)}</span></div>`; }).join("")}
-      ${r.desc ? `<div class="linea linea--desc"><span>Descuento ${DESC_PCT}% (${DESC_DESDE}+ prendas)</span><span>−${pesos(r.desc)}</span></div>` : ""}
+      ${r.desc ? `<div class="linea linea--desc"><span>${esc(r.etiqueta)}</span><span>−${pesos(r.desc)}</span></div>` : ""}
       <div class="linea"><span>Productos</span><span>${pesos(r.sub)}</span></div>
       <div class="linea"><span>Envío nacional</span><span>${r.envio ? pesos(r.envio) : "Gratis"}</span></div>
       ${r.reg ? `<div class="linea"><span>Empaque de regalo</span><span>${pesos(r.reg)}</span></div>` : ""}
@@ -764,6 +786,9 @@
           <fieldset class="modo ancho"><legend>¿Cómo quieres pagar?</legend>
             <label class="modo__op"><input type="radio" name="modo" value="50-50" ${modalidad === "50-50" ? "checked" : ""}><span><b>Pago 50-50</b><small>${C.abonoPorcentaje}% de anticipo hoy y ${100 - C.abonoPorcentaje}% contra entrega. Ideal para comprar con tranquilidad.</small></span></label>
             <label class="modo__op"><input type="radio" name="modo" value="total" ${modalidad === "total" ? "checked" : ""}><span><b>Pago total</b><small>Pagas todo hoy y listo.</small></span></label></fieldset>
+          <div class="cupon ancho"><label for="cuponTxt">¿Tienes un cupón de descuento?</label>
+            <div class="cupon__fila"><input id="cuponTxt" placeholder="Escribe tu código" autocapitalize="characters" autocomplete="off" value="${esc(cuponActual?.codigo || "")}"><button type="button" class="btn btn--linea" id="cuponBtn">${cuponActual ? "Quitar" : "Aplicar"}</button></div>
+            <p class="cupon__msg" id="cuponMsg">${cuponActual ? `Cupón ${esc(cuponActual.codigo)}: ${cuponActual.porcentaje}% de descuento.` : ""}</p></div>
           <label class="check ancho"><input type="checkbox" id="regalo" ${regalo ? "checked" : ""}><span>Es un regalo: empacar como regalo (+${pesos(REGALO)})</span></label>
           <input name="web" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
           <label class="check ancho"><input type="checkbox" id="terminos" required><span>Acepto los <a href="#politicas" target="_blank">términos y condiciones</a> y la política de cambios.</span></label>
@@ -780,7 +805,26 @@
     const f = $("#formPedido");
     if (!f) return;
     window.SR_META?.iniciarPedido(carrito, subtotal());
-    const repintar = () => { $("#resumenCuerpo").innerHTML = resumenHTML(carrito, undefined, { regalo, modalidad }); actualizarCarrito(); };
+    const repintar = () => { $("#resumenCuerpo").innerHTML = resumenHTML(carrito, undefined, { regalo, modalidad, ciudad: f.ciudad.value }); actualizarCarrito(); };
+    f.ciudad.addEventListener("input", repintar);
+    repintar();
+    const msg = $("#cuponMsg"), btn = $("#cuponBtn"), txt = $("#cuponTxt");
+    btn.addEventListener("click", async () => {
+      if (cuponActual) { cuponActual = null; guardar("sr_cupon", null); txt.value = ""; msg.textContent = ""; msg.className = "cupon__msg"; btn.textContent = "Aplicar"; return repintar(); }
+      const codigo = txt.value.trim().toUpperCase();
+      if (!codigo) return;
+      btn.disabled = true; msg.className = "cupon__msg"; msg.textContent = "Revisando…";
+      try {
+        const r = await fetch("/api/cupon", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ codigo }) });
+        const res = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(res.error || "No pudimos validar el cupón.");
+        cuponActual = { codigo: res.codigo, porcentaje: res.porcentaje }; guardar("sr_cupon", cuponActual);
+        txt.value = res.codigo; btn.textContent = "Quitar";
+        msg.className = "cupon__msg cupon__msg--ok"; msg.textContent = `¡Listo! ${res.porcentaje}% de descuento con el cupón ${res.codigo}.`;
+        repintar();
+      } catch (e) { msg.className = "cupon__msg cupon__msg--mal"; msg.textContent = e.message; }
+      btn.disabled = false;
+    });
     $$('input[name="modo"]', f).forEach((r) => r.addEventListener("change", () => { modalidad = r.value; guardar("sr_modalidad", modalidad); repintar(); }));
     $("#regalo").addEventListener("change", (e) => { regalo = e.target.checked; guardar("sr_regalo", regalo); repintar(); });
     f.addEventListener("submit", async (e) => {
@@ -801,17 +845,17 @@
       boton.disabled = true;
       boton.textContent = "Enviando pedido…";
       const pedido = {
-        ref: "", fecha: new Date().toISOString(), cliente: datos, items: carrito.map((i) => ({ ...i })), envio: costoEnvio(subtotal()), regalo, modalidad,
+        ref: "", fecha: new Date().toISOString(), cliente: datos, items: carrito.map((i) => ({ ...i })), envio: costoEnvio(subtotal(), datos.ciudad), regalo, modalidad, cupon: cuponActual,
       };
       // Guarda el pedido en la base. Si el servidor no responde, el pedido sigue por WhatsApp igual.
       try {
         const r = await fetch("/api/pedidos", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ cliente: datos, acepto: true, web: f.web.value, regalo, modalidad, items: carrito.map(({ id, talla, cant }) => ({ id, talla, cant })) }),
+          body: JSON.stringify({ cliente: datos, acepto: true, web: f.web.value, regalo, modalidad, cupon: cuponActual?.codigo || "", items: carrito.map(({ id, talla, cant }) => ({ id, talla, cant })) }),
           signal: AbortSignal.timeout(12000),
         });
         const res = await r.json().catch(() => ({}));
-        if (r.ok && res.ref) { pedido.ref = res.ref; pedido.envio = res.envio; pedido.regalo = res.regalo; pedido.modalidad = res.modalidad; }
+        if (r.ok && res.ref) { pedido.ref = res.ref; pedido.envio = res.envio; pedido.regalo = res.regalo; pedido.modalidad = res.modalidad; pedido.cupon = res.cupon; }
         else if (r.status >= 400 && r.status < 500 && res.error) {
           err.textContent = res.error; err.hidden = false;
           boton.disabled = false; boton.textContent = "Confirmar pedido";
@@ -823,16 +867,17 @@
       window.SR_META?.pedido(carrito, subtotal());
       carrito = [];
       regalo = false; guardar("sr_regalo", false);
+      cuponActual = null; guardar("sr_cupon", null);
       actualizarCarrito();
       location.hash = "pedido";
     });
   }
 
   function mensajePedido(pd) {
-    const r = calc(pd.items, { envio: pd.envio, regalo: pd.regalo, modalidad: pd.modalidad });
+    const r = calc(pd.items, { envio: pd.envio, regalo: pd.regalo, modalidad: pd.modalidad, cupon: pd.cupon || null });
     const lineas = pd.items.map((i) => { const p = porId(i.id); return `• ${i.cant} × ${p.marca} ${p.nombre} (talla ${i.talla}, ${ESTADOS[i.estado].talla}) ${pesos(p.precio * i.cant)}`; });
     return [`Hola ${C.nombre}, hice el pedido *${pd.ref}*`, "", ...lineas, "",
-      ...(r.desc ? [`Descuento ${DESC_PCT}% por ${DESC_DESDE}+ prendas: −${pesos(r.desc)}`] : []),
+      ...(r.desc ? [`${r.etiqueta}: −${pesos(r.desc)}`] : []),
       `Productos: ${pesos(r.sub)}`, `Envío: ${r.envio ? pesos(r.envio) : "Gratis"}`,
       ...(r.reg ? [`Empaque de regalo: ${pesos(r.reg)}`] : []),
       `Total: ${pesos(r.total)}`,
@@ -845,7 +890,7 @@
   function vPedido() {
     const pd = leer("sr_ultimo_pedido", null);
     if (!pd || !pd.items?.every((i) => porId(i.id))) return `<div class="pagina in"><h1 class="titulo">No hay un pedido reciente</h1><p><a class="btn btn--negro" href="#catalogo">Ver productos</a></p></div>`;
-    const r = calc(pd.items, { envio: pd.envio, regalo: pd.regalo, modalidad: pd.modalidad });
+    const r = calc(pd.items, { envio: pd.envio, regalo: pd.regalo, modalidad: pd.modalidad, cupon: pd.cupon || null });
     return `<div class="in"><div class="ok">
       <div class="ok__sello">✓</div>
       <p class="eti">Pedido recibido</p>
@@ -857,7 +902,7 @@
           <li><span>Tarjeta de crédito o débito</span><b>Link de pago</b><small>Con un incremento del ${C.recargoTarjeta}%. Pídelo por WhatsApp.</small></li></ul>
         <p style="color:var(--gris-4);font-size:14px;margin:12px 0 0">Envía el comprobante por WhatsApp para confirmar tu pedido.</p></div>
       <a class="btn btn--wa btn--ancho" href="${waLink(mensajePedido(pd))}" target="_blank" rel="noopener">Enviar pedido por WhatsApp</a>
-      <div class="resumen" style="margin-top:26px"><h2>Resumen</h2>${resumenHTML(pd.items, pd.envio, { regalo: pd.regalo, modalidad: pd.modalidad })}</div>
+      <div class="resumen" style="margin-top:26px"><h2>Resumen</h2>${resumenHTML(pd.items, pd.envio, { regalo: pd.regalo, modalidad: pd.modalidad, cupon: pd.cupon || null })}</div>
       <a class="volver" href="#inicio">← Seguir comprando</a>
     </div></div>`;
   }
@@ -896,7 +941,7 @@
       <ul>
         <li><b>Las compras se realizan por ciclos:</b> te informamos las fechas de apertura y cierre de cada ciclo para recibir pedidos antes de comprar en Estados Unidos.</li>
         <li>Una vez se despacha tu pedido desde Estados Unidos, la entrega en Colombia toma aproximadamente ${esc(C.diasEncargo)}.</li>
-        <li>Hacemos envíos nacionales a todo el país a través de ${esc(C.transportadoras.join(" o "))}. El envío cuesta ${pesos(C.envio)}${C.envioGratisDesde ? " y es <b>gratis en compras superiores a " + pesos(C.envioGratisDesde) + "</b>" : ""}.</li>
+        <li>Hacemos envíos nacionales a todo el país a través de ${esc(C.transportadoras.join(" o "))}. El envío cuesta ${pesos(C.envio)} a todo el país y es <b>gratis en Bogotá</b>${C.envioGratisDesde ? " y <b>gratis en compras superiores a " + pesos(C.envioGratisDesde) + "</b>" : ""}.</li>
         <li>Cuando tu pedido esté en camino dentro de Colombia, te compartimos el número de guía para que lo rastrees en tiempo real.</li>
         <li>Los tiempos son estimados y pueden variar por temporada alta, procesos aduaneros o disponibilidad del transportador.</li>
       </ul>

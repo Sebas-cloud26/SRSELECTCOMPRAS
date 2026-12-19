@@ -228,3 +228,11 @@
 /* Código interno (HB001) */
 .codigo { display: inline-block; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85em; font-weight: 600; letter-spacing: .04em; background: var(--negro); color: var(--blanco); padding: 1px 6px; border-radius: 4px; text-transform: none; }
 h2 .codigo { font-size: 14px; vertical-align: middle; margin-left: 6px; }
+
+.btn--peligro { background: #B3261E; color: #fff; border: 0; }
+.jefe-acc { border: 1px dashed var(--gris-2); border-radius: var(--radio); padding: 4px 14px 14px; margin-top: 14px; }
+.jefe-acc__bt { display: flex; flex-wrap: wrap; gap: 8px; }
+.cup-fila { display: grid; grid-template-columns: 1.4fr .8fr auto auto auto; gap: 10px; align-items: end; padding: 10px 0; border-bottom: 1px solid var(--gris-2); }
+.cup-usos { color: var(--gris-6); padding-bottom: 12px; }
+.cup-cod { text-transform: uppercase; }
+@media (max-width: 700px) { .cup-fila { grid-template-columns: 1fr 1fr; } }
