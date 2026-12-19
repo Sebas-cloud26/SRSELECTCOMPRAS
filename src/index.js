@@ -114,6 +114,7 @@ async function api(request, env, url, ctx) {
   if (ruta === "/api/pedidos" && m === "POST") return crearPedido(request, env, ctx);
   if (ruta === "/api/cupon" && m === "POST") return validarCupon(request, env);
   if (ruta === "/api/inventario.csv" && m === "GET") return inventarioCsv(env, url);
+  if (ruta === "/api/reporte.csv" && m === "GET") return reporteCsv(env, url);
 
   // Sesión
   if (ruta === "/api/panel/entrar" && m === "POST") return entrar(request, env, url);
@@ -138,6 +139,8 @@ async function api(request, env, url, ctx) {
   }
   if ((x = ruta.match(/^\/api\/panel\/pedidos\/(SR-[\w-]+)\/pagos$/)) && m === "POST") { puede("finanzas"); return registrarPago(request, env, yo, x[1]); }
 
+  if (ruta === "/api/panel/ventas" && m === "POST") { puede("pedidos:editar"); return ventaExterna(request, env, yo); }
+  if (ruta === "/api/panel/utilidad" && m === "GET") { puede("finanzas"); return utilidadApi(env, url); }
   if (ruta === "/api/panel/fotos" && m === "POST") { puede("productos:editar"); return subirFoto(request, env); }
   if (ruta === "/api/panel/productos" && m === "GET") { puede("productos"); return listarProductosPanel(env); }
   if (ruta === "/api/panel/productos" && m === "POST") { puede("productos:editar"); return guardarProducto(request, env, null); }
@@ -240,7 +243,7 @@ async function crearPedido(request, env, ctx) {
   if (!ids.length) falla(400, "Tu carrito está vacío.");
   const marcas = ids.map(() => "?").join(",");
   const [prods, tallas] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, codigo, nombre, marca, precio FROM productos WHERE publicado = 1 AND id IN (${marcas})`).bind(...ids),
+    env.DB.prepare(`SELECT id, codigo, nombre, marca, precio, costo FROM productos WHERE publicado = 1 AND id IN (${marcas})`).bind(...ids),
     env.DB.prepare(`SELECT producto_id, talla, estado FROM producto_tallas WHERE producto_id IN (${marcas})`).bind(...ids),
   ]);
   const P = new Map(prods.results.map((p) => [p.id, p]));
@@ -255,7 +258,7 @@ async function crearPedido(request, env, ctx) {
     const estado = T.get(`${p.id}|${talla}`);
     if (!estado) falla(409, `La talla ${talla} de ${p.nombre} ya no está disponible.`);
     if (!(cant >= 1 && cant <= (cfg.maxUnidades || 10))) falla(400, "Revisa las cantidades.");
-    items.push({ producto_id: p.id, codigo: p.codigo, marca: p.marca, nombre: p.nombre, talla, estado, precio: p.precio, cantidad: cant });
+    items.push({ producto_id: p.id, codigo: p.codigo, marca: p.marca, nombre: p.nombre, talla, estado, precio: p.precio, costo: p.costo || null, cantidad: cant });
   }
 
   const bruto = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
@@ -294,8 +297,8 @@ async function crearPedido(request, env, ctx) {
         subtotal, envio, abono, porcentaje, total, ahora(), ipHash).first();
       await env.DB.batch([
         ...items.map((i) => env.DB.prepare(
-          "INSERT INTO pedido_items (pedido_id, producto_id, codigo, marca, nombre, talla, estado, precio, cantidad) VALUES (?,?,?,?,?,?,?,?,?)"
-        ).bind(fila.id, i.producto_id, i.codigo || null, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad)),
+          "INSERT INTO pedido_items (pedido_id, producto_id, codigo, marca, nombre, talla, estado, precio, cantidad, costo) VALUES (?,?,?,?,?,?,?,?,?,?)"
+        ).bind(fila.id, i.producto_id, i.codigo || null, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad, i.costo)),
         env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado) VALUES (?, 'pendiente')").bind(fila.id),
       ]);
       ctx?.waitUntil(avisarPedido(env, { ref, cliente, cupon: usaCupon ? cupon : null, items, subtotal, descuento, envio, regalo, empaque, pagoTotal, abono, total }).catch((e) => console.error("correo", e)));
@@ -578,6 +581,191 @@ async function ponerCodigo(env, id, marca) {
 async function asegurarCodigos(env) {
   const { results } = await env.DB.prepare("SELECT id, marca FROM productos WHERE codigo IS NULL ORDER BY id").all();
   for (const p of results) await ponerCodigo(env, p.id, p.marca);
+}
+
+
+/* ---------- Ventas externas (WhatsApp, Instagram, tienda) ---------- */
+const CANALES = { whatsapp: "WhatsApp", instagram: "Instagram", tienda: "En persona", otro: "Otro" };
+const ENVIO_ASUMIDO = 15000; // lo que cuesta un envío que se regala (envío gratis)
+const RECARGO_TARJETA = 5;   // % que el cliente paga de más con tarjeta o link de pago
+const medioGrupo = (m) => (/tarjeta|link|bold|volt/i.test(m || "") ? "Tarjeta / link de pago" : /efectivo/i.test(m || "") ? "Efectivo" : "Bancolombia / Bre-B");
+
+// Registra una venta hecha fuera de la web: queda entregada, descuenta inventario y anota el pago
+async function ventaExterna(request, env, yo) {
+  const d = await cuerpo(request);
+  const canal = CANALES[d.canal] ? d.canal : "otro";
+  const medio = texto(d.medio, 60) || "Transferencia Bancolombia";
+  const fecha = esFecha(d.fecha) ? d.fecha : hoy();
+  const lineas = Array.isArray(d.items) ? d.items.slice(0, 30) : [];
+  if (!lineas.length) falla(400, "Agrega al menos un producto.");
+
+  const ids = [...new Set(lineas.map((l) => entero(l.producto_id)).filter((n) => n > 0))];
+  const marcas = ids.map(() => "?").join(",");
+  const [prods, tallas] = ids.length ? await env.DB.batch([
+    env.DB.prepare(`SELECT id, codigo, nombre, marca, costo FROM productos WHERE id IN (${marcas})`).bind(...ids),
+    env.DB.prepare(`SELECT producto_id, talla, estado, stock FROM producto_tallas WHERE producto_id IN (${marcas})`).bind(...ids),
+  ]) : [{ results: [] }, { results: [] }];
+  const P = new Map(prods.results.map((p) => [p.id, p]));
+  const T = new Map(tallas.results.map((t) => [`${t.producto_id}|${t.talla}`, t]));
+
+  const items = [];
+  const pedido = new Map(); // unidades pedidas por talla, para revisar el inventario
+  for (const l of lineas) {
+    const cant = entero(l.cant), precio = entero(l.precio);
+    if (!(cant >= 1 && cant <= 100)) falla(400, "Revisa las cantidades.");
+    if (!(precio > 0)) falla(400, "Escribe el precio de venta de cada producto.");
+    if (entero(l.producto_id) > 0) {
+      const p = P.get(entero(l.producto_id)), talla = texto(l.talla, 20), t = T.get(`${entero(l.producto_id)}|${talla}`);
+      if (!p || !t) falla(404, "Ese producto o talla ya no existe.");
+      if (t.estado === "disponible") {
+        const k = `${p.id}|${talla}`;
+        pedido.set(k, (pedido.get(k) || 0) + cant);
+        if (pedido.get(k) > t.stock) falla(409, `De ${p.nombre} talla ${talla} solo quedan ${t.stock} en el inventario.`);
+      }
+      items.push({ producto_id: p.id, codigo: p.codigo, marca: p.marca, nombre: p.nombre, talla, estado: t.estado, precio, costo: p.costo || null, cantidad: cant });
+    } else {
+      const nombre = texto(l.nombre, 120);
+      if (!nombre) falla(400, "Escribe el nombre del producto que no está en el inventario.");
+      items.push({ producto_id: null, codigo: null, marca: "", nombre, talla: texto(l.talla, 20) || "-", estado: "disponible", precio, costo: Math.max(0, entero(l.costo) || 0) || null, cantidad: cant });
+    }
+  }
+
+  const subtotal = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  const pagoValor = medioGrupo(medio) === "Tarjeta / link de pago" ? Math.round(subtotal * (1 + RECARGO_TARJETA / 100)) : subtotal;
+  const envioPagado = Math.max(0, entero(d.envioPagado) || 0);
+  const cliente = texto(d.cliente, 120) || `Cliente ${CANALES[canal]}`;
+  const anio = new Date().getUTCFullYear();
+  const momento = `${fecha}T17:00:00Z`;
+
+  for (let intento = 0; intento < 5; intento++) {
+    const ref = `SR-${anio}-E${new Uint32Array(aleatorio(4).buffer)[0] % 90000 + 10000}`;
+    try {
+      const fila = await env.DB.prepare(
+        `INSERT INTO pedidos (ref, estado, cliente_nombre, cliente_cedula, cliente_correo, cliente_celular, ciudad, direccion,
+           subtotal, envio, abono, abono_porcentaje, total, acepto_terminos, ip_hash, canal, creado, actualizado)
+         VALUES (?, 'entregado', ?, '-', '-', '-', '-', ?, ?, 0, ?, 100, ?, ?, 'externa', ?, ?, ?) RETURNING id`
+      ).bind(ref, cliente, `Venta por ${CANALES[canal]}`, subtotal, subtotal, subtotal, ahora(), canal, momento, ahora()).first();
+      await env.DB.batch([
+        ...items.map((i) => env.DB.prepare(
+          "INSERT INTO pedido_items (pedido_id, producto_id, codigo, marca, nombre, talla, estado, precio, cantidad, costo) VALUES (?,?,?,?,?,?,?,?,?,?)"
+        ).bind(fila.id, i.producto_id, i.codigo, i.marca, i.nombre, i.talla, i.estado, i.precio, i.cantidad, i.costo)),
+        env.DB.prepare("INSERT INTO pedido_historial (pedido_id, estado, usuario_id, fecha) VALUES (?, 'entregado', ?, ?)").bind(fila.id, yo.id, momento),
+        env.DB.prepare("INSERT INTO pagos (pedido_id, tipo, valor, medio, fecha, usuario_id) VALUES (?, 'saldo', ?, ?, ?, ?)").bind(fila.id, pagoValor, medio, fecha, yo.id),
+        ...(envioPagado ? [env.DB.prepare("INSERT INTO gastos (fecha, concepto, valor, pedido_id, usuario_id) VALUES (?,?,?,?,?)").bind(fecha, `Envío de la venta ${ref}`, envioPagado, fila.id, yo.id)] : []),
+      ]);
+      // El inventario se descuenta después de guardar los productos de la venta
+      await env.DB.batch(await movimientoStock(env, { id: fila.id, stock_descontado: 0 }, "entregado"));
+      return json({ ok: true, ref, subtotal, pagado: pagoValor }, 201);
+    } catch (e) {
+      if (!String(e.message).includes("UNIQUE")) throw e;
+    }
+  }
+  falla(500, "No pudimos registrar la venta. Intenta de nuevo.");
+}
+
+/* ---------- Utilidad: ventas cerradas (entregadas + externas) menos costos, envíos regalados y gastos ---------- */
+const fechaEntrega = "date(datetime((SELECT MAX(h.fecha) FROM pedido_historial h WHERE h.pedido_id = p.id AND h.estado = 'entregado'), '-5 hours'))";
+
+async function ventasCerradas(env, desde, hasta) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.ref, p.canal, p.cliente_nombre, p.subtotal, p.envio, ${fechaEntrega} AS fecha,
+            (SELECT GROUP_CONCAT(DISTINCT g.medio) FROM pagos g WHERE g.pedido_id = p.id) AS medios
+     FROM pedidos p WHERE p.estado = 'entregado' AND ${fechaEntrega} BETWEEN ? AND ? ORDER BY fecha DESC, p.id DESC`
+  ).bind(desde, hasta).all();
+  if (!results.length) return [];
+  const { results: items } = await env.DB.prepare(
+    `SELECT pedido_id, codigo, marca, nombre, talla, precio, cantidad, costo FROM pedido_items WHERE pedido_id IN (${results.map(() => "?").join(",")})`
+  ).bind(...results.map((r) => r.id)).all();
+  const porPedido = new Map();
+  for (const i of items) (porPedido.get(i.pedido_id) || porPedido.set(i.pedido_id, []).get(i.pedido_id)).push(i);
+  const filas = [];
+  for (const p of results) {
+    const its = porPedido.get(p.id) || [];
+    const bruto = its.reduce((s, i) => s + i.precio * i.cantidad, 0) || 1;
+    for (const i of its) {
+      const venta = Math.round((i.precio * i.cantidad * p.subtotal) / bruto); // reparte el descuento del pedido
+      const costo = (i.costo || 0) * i.cantidad;
+      filas.push({ fecha: p.fecha, ref: p.ref, canal: p.canal === "web" ? "Página web" : (CANALES[p.canal] || p.canal), cliente: p.cliente_nombre,
+        producto: `${i.marca ? i.marca + " " : ""}${i.nombre}`, codigo: i.codigo ? `${i.codigo}-${i.talla}` : "", talla: i.talla, cantidad: i.cantidad,
+        venta, costo, sinCosto: !i.costo, ganancia: venta - costo, medios: p.medios || "" });
+    }
+  }
+  return filas;
+}
+
+async function gastosDe(env, desde, hasta) {
+  const { results: manuales } = await env.DB.prepare("SELECT g.fecha, g.concepto, g.valor, p.ref FROM gastos g LEFT JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? ORDER BY g.fecha DESC, g.id DESC").bind(desde, hasta).all();
+  const { results: gratis } = await env.DB.prepare(
+    `SELECT p.ref, ${fechaEntrega} AS fecha FROM pedidos p WHERE p.estado = 'entregado' AND p.canal = 'web' AND p.envio = 0 AND ${fechaEntrega} BETWEEN ? AND ?`
+  ).bind(desde, hasta).all();
+  return [
+    ...manuales.map((g) => ({ fecha: g.fecha, concepto: g.concepto, valor: g.valor, tipo: "Gasto", ref: g.ref || "" })),
+    ...gratis.map((g) => ({ fecha: g.fecha, concepto: "Envío gratis asumido", valor: ENVIO_ASUMIDO, tipo: "Envío asumido", ref: g.ref })),
+  ].sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+
+function resumenUtilidad(ventas, gastos) {
+  const v = ventas.reduce((s, x) => s + x.venta, 0), c = ventas.reduce((s, x) => s + x.costo, 0);
+  const g = gastos.filter((x) => x.tipo === "Gasto").reduce((s, x) => s + x.valor, 0);
+  const e = gastos.filter((x) => x.tipo === "Envío asumido").reduce((s, x) => s + x.valor, 0);
+  const bruta = v - c;
+  return { ventas: v, costo: c, gananciaBruta: bruta, envios: e, gastos: g, utilidadNeta: bruta - e - g, margen: v ? Math.round(((bruta - e - g) / v) * 1000) / 10 : 0,
+    unidades: ventas.reduce((s, x) => s + x.cantidad, 0), sinCosto: ventas.filter((x) => x.sinCosto).length };
+}
+
+// Dinero que entró en el periodo, por medio, separando ventas ya cerradas de abonos de pedidos que siguen en camino
+async function dineroPorMedio(env, desde, hasta) {
+  const { results } = await env.DB.prepare(
+    "SELECT g.medio, g.valor, p.estado FROM pagos g JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? AND p.estado <> 'cancelado'"
+  ).bind(desde, hasta).all();
+  const t = {};
+  for (const r of results) {
+    const k = medioGrupo(r.medio);
+    t[k] ||= { medio: k, ventasCerradas: 0, abonosPendientes: 0 };
+    t[k][r.estado === "entregado" ? "ventasCerradas" : "abonosPendientes"] += r.valor;
+  }
+  return ["Bancolombia / Bre-B", "Efectivo", "Tarjeta / link de pago"].map((k) => t[k] || { medio: k, ventasCerradas: 0, abonosPendientes: 0 });
+}
+
+const fechaOk = (f, defecto) => (esFecha(f) ? f : defecto);
+async function utilidadApi(env, url) {
+  const desde = fechaOk(url.searchParams.get("desde"), hoy()), hasta = fechaOk(url.searchParams.get("hasta"), hoy());
+  const [ventas, gastos, dinero] = await Promise.all([ventasCerradas(env, desde, hasta), gastosDe(env, desde, hasta), dineroPorMedio(env, desde, hasta)]);
+  return json({ desde, hasta, resumen: resumenUtilidad(ventas, gastos), ventas, gastos, dinero, envioAsumido: ENVIO_ASUMIDO });
+}
+
+/* ---------- Reportes para Google Sheets (mismo enlace con clave del inventario) ---------- */
+const csv = (filas) => filas.map((f) => f.map((v) => { const s = String(v ?? ""); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(",")).join("\r\n");
+const sumaDias = (f, n) => { const d = new Date(`${f}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+async function reporteCsv(env, url) {
+  const clave = url.searchParams.get("clave") || "";
+  if (!env.INVENTARIO_CLAVE || clave.length !== env.INVENTARIO_CLAVE.length || (await sha256(clave)) !== (await sha256(env.INVENTARIO_CLAVE))) falla(403, "Clave no válida.");
+  const tipo = url.searchParams.get("tipo") || "ventas";
+  const h = hoy(), mes = h.slice(0, 7), inicioMes = `${mes}-01`, ultimo = new Date(Date.UTC(+h.slice(0, 4), +h.slice(5, 7), 0)).getUTCDate();
+  const q = Number(h.slice(8)) <= 15 ? [inicioMes, `${mes}-15`] : [`${mes}-16`, `${mes}-${ultimo}`];
+  const mesAnt = sumaDias(inicioMes, -1).slice(0, 7);
+  let filas;
+  if (tipo === "ventas") {
+    const v = await ventasCerradas(env, "2000-01-01", "2999-12-31");
+    filas = [["Fecha de entrega", "Pedido", "Canal", "Cliente", "Producto", "Código y talla", "Cantidad", "Venta", "Costo", "Ganancia", "Medio de pago"],
+      ...v.map((x) => [x.fecha, x.ref, x.canal, x.cliente, x.producto, x.codigo, x.cantidad, x.venta, x.costo, x.ganancia, x.medios])];
+  } else if (tipo === "gastos") {
+    const g = await gastosDe(env, "2000-01-01", "2999-12-31");
+    filas = [["Fecha", "Tipo", "Concepto", "Pedido", "Valor"], ...g.map((x) => [x.fecha, x.tipo, x.concepto, x.ref, x.valor])];
+  } else {
+    const periodos = [["Hoy", h, h], ["Esta quincena", q[0], q[1]], ["Este mes", inicioMes, `${mes}-${ultimo}`], ["Mes anterior", `${mesAnt}-01`, `${mesAnt}-31`]];
+    filas = [["Periodo", "Ventas", "Costo de lo vendido", "Ganancia bruta", "Envíos gratis asumidos", "Otros gastos", "Utilidad neta", "Margen neto %", "Unidades vendidas"]];
+    for (const [nombre, d, a] of periodos) {
+      const [v, g] = await Promise.all([ventasCerradas(env, d, a), gastosDe(env, d, a)]);
+      const r = resumenUtilidad(v, g);
+      filas.push([nombre, r.ventas, r.costo, r.gananciaBruta, r.envios, r.gastos, r.utilidadNeta, r.margen, r.unidades]);
+    }
+    const din = await dineroPorMedio(env, inicioMes, `${mes}-${ultimo}`);
+    filas.push([], ["Dinero que entró este mes", "Ventas ya entregadas", "Abonos de pedidos por entregar", "Total en la cuenta"]);
+    for (const x of din) filas.push([x.medio, x.ventasCerradas, x.abonosPendientes, x.ventasCerradas + x.abonosPendientes]);
+  }
+  return new Response(csv(filas), { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store" } });
 }
 
 /* ---------- Inventario para Google Sheets ----------

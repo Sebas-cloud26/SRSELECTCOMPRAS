@@ -270,3 +270,10 @@ h2 .codigo { font-size: 14px; vertical-align: middle; margin-left: 6px; }
 .filtros-p .fil-est--cancelado.on { background: #FBDADA; color: #9B1C1C; }
 .filtros-p .fil-est--cancelado.on span { color: #9B1C1C; }
 .sel-est { border-radius: var(--radio); padding: 6px 8px; min-height: 38px; }
+
+.per-sel { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.per-nav { display: flex; gap: 6px; }
+.per-nav .btn { min-height: 38px; padding: 0 14px; }
+.v-linea { border: 1px solid var(--gris-2); border-radius: var(--radio); padding: 12px; margin-bottom: 10px; display: grid; gap: 10px; }
+.v-libre { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.v-libre[hidden] { display: none; }

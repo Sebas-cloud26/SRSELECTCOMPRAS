@@ -39,3 +39,9 @@ Galería con miniaturas + zoom (lightbox), "Últimas unidades" (solo si quedan �
 - Solo el Jefe (`dueno`): cancelar, registrar devolución (= cancelado + nota "[DEVOLUCIÓN]", el CHECK de la base no permite estado nuevo sin migración) y borrar pedidos; borrar productos definitivamente (`DELETE ...?definitivo=1`). Cancelar/borrar devuelve el stock.
 - Envío gratis en Bogotá: `esBogota()` en servidor y tienda. Empaque de regalo con icono; aviso animado "¡Ganaste envío gratis!" al pasar de $500.000.
 - Para probar el servidor en local: `npm i wrangler` en una carpeta aparte, `wrangler d1 migrations apply srselect-db --local`, `node scripts/crear-usuario.mjs ...`, `wrangler dev --local`.
+
+## Ventas externas, utilidad y reportes (hecho 19-dic-2026)
+- Migración `0006` (ya aplicada en producción por la API): `pedidos.canal` (web/whatsapp/instagram/tienda/otro) y `pedido_items.costo` (costo al momento de la venta).
+- Panel → Pedidos → **Registrar venta externa**: crea un pedido `SR-AAAA-E#####` ya *entregado*, descuenta stock, anota el pago (tarjeta = precio +5%) y, si el Jefe pagó el envío, un gasto.
+- Panel → **Utilidad** (día/quincena/mes): ventas cerradas (web *Entregado* + externas) − costo − envíos gratis asumidos (web, $15.000 c/u, `ENVIO_ASUMIDO`) − gastos = utilidad neta; más dinero que entró por medio (Bancolombia/Bre-B juntos, efectivo, tarjeta/Bold) separando ventas entregadas de abonos de pedidos por entregar. Los gastos NO deben incluir la compra de mercancía (ya va en el costo del producto).
+- Sheets: `https://srselectshop.com/api/reporte.csv?clave=<INVENTARIO_CLAVE>&tipo=ventas|gastos|utilidad` (misma clave del inventario). El documento "Inventario SR Select" (Drive del Jefe) tiene pestañas Inventario, Resumen y Conteo físico; el conector de Drive no puede editar celdas, así que las pestañas Ventas/Gastos/Utilidad las agrega el Jefe pegando fórmulas `IMPORTDATA`.

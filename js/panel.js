@@ -47,6 +47,7 @@
     inventario: { nombre: "Inventario", permiso: "productos", icono: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>' },
     portada: { nombre: "Portada y campañas", permiso: "portada", icono: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>' },
     cupones: { nombre: "Cupones", permiso: "portada", icono: '<path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M14 6v12" stroke-dasharray="2 2"/>' },
+    utilidad: { nombre: "Utilidad", permiso: "finanzas", icono: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>' },
     finanzas: { nombre: "Finanzas", permiso: "finanzas", icono: '<path d="M12 3v18"/><path d="M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/>' },
     equipo: { nombre: "Equipo y roles", permiso: "equipo", icono: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>' },
   };
@@ -223,6 +224,7 @@
     finanzas: async () => { D.finanzas = await api("finanzas?mes=" + (D.mes || hoy().slice(0, 7))); },
     equipo: async () => { D.equipo = (await api("equipo")).equipo; },
     cupones: async () => { D.cupones = (await api("cupones")).cupones; },
+    utilidad: async () => { const [d, h] = rangoUtil(); D.utilidad = await api(`utilidad?desde=${d}&hasta=${h}`); },
     portada: async () => {
       const r = await fetch("/api/tienda", { cache: "no-store" });
       if (!r.ok) throw new Error("No se pudo cargar la portada.");
@@ -233,7 +235,7 @@
       }
     },
   };
-  const NECESITA = { resumen: ["productos"], pedidos: ["pedidos"], inventario: ["productos"], portada: ["portada", "productos"], cupones: ["cupones"], finanzas: ["finanzas"], equipo: ["equipo"] };
+  const NECESITA = { resumen: ["productos"], pedidos: ["pedidos", "productos"], inventario: ["productos"], portada: ["portada", "productos"], cupones: ["cupones"], utilidad: ["utilidad"], finanzas: ["finanzas"], equipo: ["equipo"] };
 
   /* ---------- Resumen ---------- */
   function vResumen() {
@@ -286,7 +288,7 @@
     const lista = D.pedidos.filter((p) => (!filtroPedidos || p.estado === filtroPedidos) &&
       (!q || `${p.ref} ${p.cliente_nombre} ${p.cliente_cedula} ${p.cliente_celular} ${p.ciudad}`.toLowerCase().includes(q)));
     const n = (id) => D.pedidos.filter((p) => p.estado === id).length;
-    return cabeza("Pedidos", "Llegan solos cuando un cliente confirma en la tienda", `<button class="btn btn--linea" id="recargar">Actualizar</button>`) +
+    return cabeza("Pedidos", "Llegan solos cuando un cliente confirma en la tienda", `${puede("pedidos:editar") ? `<button class="btn btn--negro" id="ventaExt">+ Registrar venta externa</button> ` : ""}<button class="btn btn--linea" id="recargar">Actualizar</button>`) +
       `<div class="buscar-p"><input type="search" id="buscarPed" placeholder="Buscar por número, cliente, cédula, celular o ciudad" value="${esc(buscarPed)}" aria-label="Buscar pedido"></div>
       <div class="filtros-p">
         <button data-f="" class="${!filtroPedidos ? "on" : ""}">Todos <span>${D.pedidos.length}</span></button>
@@ -298,6 +300,7 @@
 
   function enlazarPedidos() {
     $("#recargar").addEventListener("click", () => recargar());
+    $("#ventaExt")?.addEventListener("click", abrirVentaExterna);
     const b = $("#buscarPed");
     b.addEventListener("input", () => {
       buscarPed = b.value;
@@ -333,7 +336,7 @@
     const editar = puede("pedidos:editar");
     const { modal, cerrar } = abrirModal(`<div class="modal__caja">
       <div class="modal__cab"><h2>Pedido ${esc(p.ref)}</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
-      <p>${etiqueta(p.estado)} <small>· ${fechaHora(p.creado)}</small></p>
+      <p>${etiqueta(p.estado)} <small>· ${fechaHora(p.creado)}${p.canal && p.canal !== "web" ? " · Venta por " + esc({ whatsapp: "WhatsApp", instagram: "Instagram", tienda: "en persona", otro: "otro canal" }[p.canal] || p.canal) : ""}</small></p>
       <div class="rejilla-2">
         <div><b>${esc(p.cliente_nombre)}</b><br>Cédula ${esc(p.cliente_cedula)}<br>${esc(p.cliente_correo)}<br>
           <a href="${wa}" target="_blank" rel="noopener">${esc(p.cliente_celular)} · WhatsApp</a></div>
@@ -400,6 +403,76 @@
       enviando(e.target, "#errDatos", async () => {
         await api("pedidos/" + p.ref, "PATCH", { guia: $("#pdGuia", modal).value, notas: $("#pdNotas", modal).value });
         cerrar(); aviso("Pedido actualizado"); recargar();
+      });
+    });
+  }
+
+  /* ---------- Venta externa (WhatsApp, Instagram, en persona) ---------- */
+  function abrirVentaExterna() {
+    const combos = [];
+    for (const p of D.productos) for (const t of p.tallas) {
+      const uds = t.e === "disponible" ? t.stock : 0;
+      if (t.e === "disponible" && uds <= 0) continue;
+      combos.push({ id: p.id, talla: t.t, precio: p.precio, texto: `${p.codigo ? p.codigo + "-" + t.t + " · " : ""}${p.marca} ${p.nombre} (talla ${t.t}) · ${t.e === "disponible" ? uds + " en Colombia" : ESTADO_TALLA[t.e]}` });
+    }
+    const medios = [...C.mediosAbono, "Efectivo"];
+    const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
+      <div class="modal__cab"><h2>Registrar venta externa</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
+      <p class="pista">Para lo que vendes por WhatsApp, Instagram o en persona. Queda como <b>entregada</b>, descuenta el inventario y suma a tu utilidad.</p>
+      <div id="vLineas"></div>
+      <p><button type="button" class="btn btn--linea" id="vMas">+ Otro producto</button></p>
+      <div class="rejilla-2">
+        <div class="campo"><label for="vCanal">¿Por dónde vendiste?</label><select id="vCanal"><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option><option value="tienda">En persona</option><option value="otro">Otro</option></select></div>
+        <div class="campo"><label for="vMedio">¿Cómo te pagaron?</label><select id="vMedio">${medios.map((m) => `<option>${esc(m)}</option>`).join("")}</select></div>
+        <div class="campo"><label for="vCliente">Cliente (opcional)</label><input id="vCliente" placeholder="Nombre"></div>
+        <div class="campo"><label for="vFecha">Fecha</label><input id="vFecha" type="date" value="${hoy()}"></div>
+        <div class="campo"><label for="vEnvio">Envío que pagaste tú (opcional)</label><input id="vEnvio" inputmode="numeric" placeholder="0"></div>
+      </div>
+      <p class="pista" id="vResumen"></p>
+      <p class="error" id="errVenta" hidden></p>
+      <div class="modal__pie"><button class="btn btn--negro" type="submit">Registrar venta</button></div>
+    </form>`);
+    const cont = $("#vLineas", modal);
+    const linea = () => {
+      const d = document.createElement("div");
+      d.className = "v-linea";
+      d.innerHTML = `<div class="campo"><label>Producto</label><select class="v-prod"><option value="">Elige un producto…</option>${combos.map((c, i) => `<option value="${i}">${esc(c.texto)}</option>`).join("")}<option value="libre">Otro: no está en el inventario…</option></select></div>
+        <div class="v-libre" hidden><div class="campo"><label>Nombre del producto</label><input class="v-nombre"></div><div class="campo"><label>Costo (COP)</label><input class="v-costo" inputmode="numeric"></div></div>
+        <div class="rejilla-2"><div class="campo"><label>Cantidad</label><input class="v-cant" inputmode="numeric" value="1"></div>
+        <div class="campo"><label>Precio de venta por unidad</label><input class="v-precio" inputmode="numeric"></div></div>
+        <button type="button" class="btn btn--linea v-quitar">Quitar</button>`;
+      $(".v-prod", d).addEventListener("change", (e) => {
+        const v = e.target.value;
+        $(".v-libre", d).hidden = v !== "libre";
+        if (v !== "" && v !== "libre") $(".v-precio", d).value = combos[Number(v)].precio;
+        total();
+      });
+      $(".v-quitar", d).addEventListener("click", () => { if ($$(".v-linea", modal).length > 1) { d.remove(); total(); } });
+      d.addEventListener("input", total);
+      cont.appendChild(d);
+    };
+    const leer = () => $$(".v-linea", modal).map((d) => {
+      const v = $(".v-prod", d).value;
+      const base = { cant: numero($(".v-cant", d).value), precio: numero($(".v-precio", d).value) };
+      if (v === "libre") return { ...base, nombre: $(".v-nombre", d).value.trim(), costo: numero($(".v-costo", d).value) };
+      if (v === "") return null;
+      return { ...base, producto_id: combos[Number(v)].id, talla: combos[Number(v)].talla };
+    });
+    const total = () => {
+      const l = leer().filter(Boolean);
+      const t = l.reduce((s, x) => s + x.cant * x.precio, 0);
+      $("#vResumen", modal).innerHTML = t ? `Total de la venta: <b>${pesos(t)}</b>${/tarjeta|link/i.test($("#vMedio", modal).value) ? ` · el cliente paga <b>${pesos(Math.round(t * 1.05))}</b> con el 5% de la tarjeta` : ""}` : "";
+    };
+    $("#vMedio", modal).addEventListener("change", total);
+    $("#vMas", modal).addEventListener("click", linea);
+    linea();
+    $("form", modal).addEventListener("submit", (e) => {
+      e.preventDefault();
+      enviando(e.target, "#errVenta", async () => {
+        const items = leer();
+        if (items.some((x) => !x)) throw new Error("Elige el producto en cada línea (o quita la línea vacía).");
+        const r = await api("ventas", "POST", { items, canal: $("#vCanal", modal).value, medio: $("#vMedio", modal).value, cliente: $("#vCliente", modal).value, fecha: $("#vFecha", modal).value, envioPagado: numero($("#vEnvio", modal).value) });
+        cerrar(); aviso(`Venta registrada (${r.ref}). Inventario actualizado.`); recargar();
       });
     });
   }
@@ -702,6 +775,67 @@
     }));
   }
 
+  /* ---------- Utilidad ---------- */
+  let per = { tipo: "quincena", ref: null };
+  const sumarDias = (f, n) => { const d = new Date(f + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  function rangoUtil() {
+    const ref = per.ref || hoy();
+    const [a, m, d] = ref.split("-").map(Number);
+    const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
+    const mm = String(m).padStart(2, "0");
+    if (per.tipo === "dia") return [ref, ref];
+    if (per.tipo === "mes") return [`${a}-${mm}-01`, `${a}-${mm}-${ultimo}`];
+    return d <= 15 ? [`${a}-${mm}-01`, `${a}-${mm}-15`] : [`${a}-${mm}-16`, `${a}-${mm}-${ultimo}`];
+  }
+  function moverPer(sentido) {
+    const [d, h] = rangoUtil();
+    per.ref = sentido < 0 ? sumarDias(d, -1) : sumarDias(h, 1);
+  }
+  function etiquetaPer() {
+    const [d, h] = rangoUtil();
+    const f = (x) => new Date(x + "T12:00:00").toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+    if (per.tipo === "dia") return new Date(d + "T12:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
+    if (per.tipo === "mes") return new Date(d + "T12:00:00").toLocaleDateString("es-CO", { month: "long", year: "numeric" });
+    return `Del ${f(d)} al ${f(h)}`;
+  }
+  function vUtilidad() {
+    const u = D.utilidad, r = u.resumen;
+    const kpi = (t, v, n, cls = "") => `<div class="kpi ${cls}"><span>${t}</span><b>${v}</b>${n ? `<small>${n}</small>` : ""}</div>`;
+    return cabeza("Utilidad", `¿Cuánto me queda de verdad? · ${esc(etiquetaPer())}`, `<button class="btn btn--linea" id="utGasto">+ Registrar gasto</button>`) +
+      `<div class="per-sel">
+        <div class="filtros-p">${[["dia", "Día"], ["quincena", "Quincena"], ["mes", "Mes"]].map(([k, n]) => `<button data-per="${k}" class="${per.tipo === k ? "on" : ""}">${n}</button>`).join("")}</div>
+        <div class="per-nav"><button class="btn btn--linea" id="perAnt" aria-label="Anterior">‹</button><button class="btn btn--linea" id="perHoy">Hoy</button><button class="btn btn--linea" id="perSig" aria-label="Siguiente">›</button></div>
+      </div>
+      <div class="kpis">
+        ${kpi("Ventas", pesos(r.ventas), `${r.unidades} unidad${r.unidades === 1 ? "" : "es"} entregadas`)}
+        ${kpi("Costo de lo vendido", "−" + pesos(r.costo), "Lo que costó la mercancía")}
+        ${kpi("Ganancia bruta", pesos(r.gananciaBruta), "Ventas menos costo")}
+        ${kpi("Envíos gratis asumidos", "−" + pesos(r.envios), `A ${pesos(u.envioAsumido)} cada envío gratis`)}
+        ${kpi("Otros gastos", "−" + pesos(r.gastos), "Guías, empaques, publicidad…")}
+        ${kpi("UTILIDAD NETA", pesos(r.utilidadNeta), `Margen neto ${String(r.margen).replace(".", ",")}% de las ventas`, "kpi--oro")}
+      </div>
+      ${r.sinCosto ? `<p class="error">Hay ${r.sinCosto} venta${r.sinCosto === 1 ? "" : "s"} de productos sin costo: la utilidad real es menor. Agrega el costo al producto en Inventario.</p>` : ""}
+      <section class="caja"><div class="caja__cab"><h2>Dinero que entró en el periodo</h2></div>
+        <div class="tabla-envoltura"><table class="tabla"><thead><tr><th>Medio</th><th class="num">Ventas entregadas</th><th class="num">Abonos por entregar</th><th class="num">Total</th></tr></thead>
+        <tbody>${u.dinero.map((x) => `<tr><td data-t="Medio">${esc(x.medio)}</td><td data-t="Ventas ya entregadas" class="num">${pesos(x.ventasCerradas)}</td><td data-t="Abonos" class="num">${pesos(x.abonosPendientes)}</td><td data-t="Total" class="num"><b>${pesos(x.ventasCerradas + x.abonosPendientes)}</b></td></tr>`).join("")}</tbody></table></div>
+        <p class="pista">Bancolombia y Bre-B van a la misma cuenta. La tarjeta incluye el 5% de recargo que cobra Bold.</p></section>
+      <section class="caja"><div class="caja__cab"><h2>Ventas cerradas</h2></div>
+        ${u.ventas.length ? `<div class="tabla-envoltura"><table class="tabla"><thead><tr><th>Entrega</th><th>Producto</th><th>Canal</th><th class="num">Venta</th><th class="num">Costo</th><th class="num">Ganancia</th></tr></thead>
+        <tbody>${u.ventas.map((x) => `<tr><td data-t="Entrega">${fechaCorta(x.fecha)}<small>${esc(x.ref)}</small></td><td data-t="Producto">${x.cantidad} × ${esc(x.producto)}${x.codigo ? `<small>${esc(x.codigo)}</small>` : ""}</td><td data-t="Canal">${esc(x.canal)}</td>
+          <td data-t="Venta" class="num">${pesos(x.venta)}</td><td data-t="Costo" class="num">${x.sinCosto ? "—" : pesos(x.costo)}</td><td data-t="Ganancia" class="num pos">${pesos(x.ganancia)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="vacio">No hay ventas entregadas en este periodo.</p>`}</section>
+      <section class="caja"><div class="caja__cab"><h2>Gastos del periodo</h2></div>
+        ${u.gastos.length ? `<div class="tabla-envoltura"><table class="tabla"><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Valor</th></tr></thead>
+        <tbody>${u.gastos.map((x) => `<tr><td data-t="Fecha">${fechaCorta(x.fecha)}</td><td data-t="Concepto">${esc(x.concepto)}${x.ref ? `<small>${esc(x.ref)}</small>` : ""}</td><td data-t="Valor" class="num neg">−${pesos(x.valor)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="vacio">No hay gastos en este periodo.</p>`}</section>
+      <p class="pista">Cuenta como venta lo que está <b>Entregado</b> (web) o registrado como <b>venta externa</b>. Un envío gratis de la web se descuenta automáticamente a ${pesos(u.envioAsumido)}.</p>`;
+  }
+  function enlazarUtilidad() {
+    $$("[data-per]").forEach((b) => b.addEventListener("click", () => { per.tipo = b.dataset.per; recargar(); }));
+    $("#perAnt").addEventListener("click", () => { moverPer(-1); recargar(); });
+    $("#perSig").addEventListener("click", () => { moverPer(1); recargar(); });
+    $("#perHoy").addEventListener("click", () => { per.ref = null; recargar(); });
+    $("#utGasto").addEventListener("click", abrirGasto);
+  }
+
   /* ---------- Cupones ---------- */
   function vCupones() {
     const fila = (c, i) => `<div class="cup-fila" data-i="${i}">
@@ -754,21 +888,16 @@
       <p class="pista">Los abonos y saldos se registran desde cada pedido (toca el número del pedido).</p>`;
   }
 
-  function enlazarFinanzas() {
-    $("#mes").addEventListener("change", (e) => { if (e.target.value) { D.mes = e.target.value; recargar(); } });
-    $$("[data-borrar-gasto]").forEach((b) => b.addEventListener("click", async () => {
-      if (!confirm("¿Borrar este gasto?")) return;
-      try { await api("gastos/" + b.dataset.borrarGasto, "DELETE"); aviso("Gasto borrado"); recargar(); } catch (e) { aviso(e.message); }
-    }));
-    $("#nuevoGasto").addEventListener("click", () => {
+  function abrirGasto() {
       const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
         <div class="modal__cab"><h2>Registrar gasto</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
-        <div class="campo"><label for="gConcepto">¿En qué se gastó?</label><input id="gConcepto" placeholder="Compra en Macy's, casillero, guías…" required></div>
+        <div class="campo"><label for="gConcepto">¿En qué se gastó?</label><input id="gConcepto" placeholder="Guías, cajas de regalo, publicidad, empaques…" required></div>
         <div class="rejilla-2">
           <div class="campo"><label for="gValor">Valor (COP)</label><input id="gValor" inputmode="numeric" required></div>
           <div class="campo"><label for="gFecha">Fecha</label><input id="gFecha" type="date" value="${hoy()}"></div>
           <div class="campo"><label for="gRef">Pedido (opcional)</label><input id="gRef" placeholder="SR-2026-12345"></div>
         </div>
+        <p class="pista">No registres aquí la compra de la mercancía: ya se cuenta con el <b>costo</b> de cada producto al venderlo.</p>
         <p class="error" id="errGasto" hidden></p>
         <div class="modal__pie"><button class="btn btn--negro" type="submit">Guardar gasto</button></div>
       </form>`);
@@ -781,7 +910,15 @@
           cerrar(); aviso("Gasto registrado"); recargar();
         });
       });
-    });
+  }
+
+  function enlazarFinanzas() {
+    $("#mes").addEventListener("change", (e) => { if (e.target.value) { D.mes = e.target.value; recargar(); } });
+    $$("[data-borrar-gasto]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("¿Borrar este gasto?")) return;
+      try { await api("gastos/" + b.dataset.borrarGasto, "DELETE"); aviso("Gasto borrado"); recargar(); } catch (e) { aviso(e.message); }
+    }));
+    $("#nuevoGasto").addEventListener("click", abrirGasto);
   }
 
   /* ---------- Equipo y roles ---------- */
@@ -858,7 +995,7 @@
   /* ---------- Enrutador ---------- */
   const VISTAS = {
     resumen: [vResumen, enlazarVerPedido], pedidos: [vPedidos, () => { enlazarPedidos(); enlazarVerPedido(); }],
-    inventario: [vInventario, enlazarInventario], portada: [vPortada, enlazarPortada], cupones: [vCupones, enlazarCupones], finanzas: [vFinanzas, enlazarFinanzas], equipo: [vEquipo, enlazarEquipo],
+    inventario: [vInventario, enlazarInventario], portada: [vPortada, enlazarPortada], cupones: [vCupones, enlazarCupones], utilidad: [vUtilidad, enlazarUtilidad], finanzas: [vFinanzas, enlazarFinanzas], equipo: [vEquipo, enlazarEquipo],
   };
   let cambiandoClave = false;
   let pidiendo = 0;
