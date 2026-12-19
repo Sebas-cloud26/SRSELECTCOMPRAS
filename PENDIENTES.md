@@ -46,3 +46,7 @@
 - Píxel 1156025330657891 conectado con aviso de permiso (hecho).
 - Pendiente: verificar el dominio srselectshop.com en Meta Business (registro TXT en Cloudflare).
 - Pendiente: API de Conversiones: enviar la compra real a Meta cuando el pedido pase a "Abono recibido" en el panel.
+
+## Sheets (pendiente: hacerlo desde el computador)
+- Instalar el código de `docs/sheets-actualizar.gs` en el Sheets (Extensiones → Apps Script): menú "SR Select → Actualizar ahora" y actualización automática cada 5 min. Pasos guiados en el chat; el Jefe lo hará cuando tenga computador.
+- Números de pedido ahora consecutivos desde 101 (SR-101, SR-102...). Los pedidos de prueba viejos (SR-2026-...) pueden borrarse desde el panel.

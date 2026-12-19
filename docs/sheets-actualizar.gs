@@ -48,6 +48,12 @@ function actualizarAhora() {
     }
   });
 
+  // Que la primera columna de Ventas y Gastos se vea como fecha (19/12/2026)
+  ['Ventas', 'Gastos'].forEach(function (nombre) {
+    var h = libro.getSheetByName(nombre);
+    if (h) h.getRange(2, 1, h.getMaxRows() - 1, 1).setNumberFormat('dd/mm/yyyy');
+  });
+
   SpreadsheetApp.flush();
   return cambiadas;
 }

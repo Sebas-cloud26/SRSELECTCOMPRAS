@@ -283,11 +283,9 @@ async function crearPedido(request, env, ctx) {
   const abono = pagoTotal ? total : Math.round((subtotal * cfg.abonoPorcentaje) / 100);
   const porcentaje = pagoTotal ? 100 : cfg.abonoPorcentaje;
   const direccionFinal = (usaCupon ? `[CUPÓN ${cupon.codigo} -${cupon.porcentaje}%] ` : "") + (regalo ? "[REGALO: empacar como regalo] " : "") + cliente.direccion;
-  const anio = new Date().getUTCFullYear();
 
   for (let intento = 0; intento < 5; intento++) {
-    const n = new Uint32Array(aleatorio(4).buffer)[0] % 90000 + 10000;
-    const ref = `SR-${anio}-${n}`;
+    const ref = await siguienteRef(env);
     try {
       const fila = await env.DB.prepare(
         `INSERT INTO pedidos (ref, cliente_nombre, cliente_cedula, cliente_correo, cliente_celular, ciudad, direccion,
@@ -634,11 +632,10 @@ async function ventaExterna(request, env, yo) {
   const pagoValor = medioGrupo(medio) === "Tarjeta / link de pago" ? Math.round(subtotal * (1 + RECARGO_TARJETA / 100)) : subtotal;
   const envioPagado = Math.max(0, entero(d.envioPagado) || 0);
   const cliente = texto(d.cliente, 120) || `Cliente ${CANALES[canal]}`;
-  const anio = new Date().getUTCFullYear();
   const momento = `${fecha}T17:00:00Z`;
 
   for (let intento = 0; intento < 5; intento++) {
-    const ref = `SR-${anio}-E${new Uint32Array(aleatorio(4).buffer)[0] % 90000 + 10000}`;
+    const ref = await siguienteRef(env);
     try {
       const fila = await env.DB.prepare(
         `INSERT INTO pedidos (ref, estado, cliente_nombre, cliente_cedula, cliente_correo, cliente_celular, ciudad, direccion,
@@ -664,6 +661,14 @@ async function ventaExterna(request, env, yo) {
 }
 
 /* ---------- Utilidad: ventas cerradas (entregadas + externas) menos costos, envíos regalados y gastos ---------- */
+// Número de pedido consecutivo: SR-101, SR-102... (el siguiente al más alto que exista; empieza en 101)
+async function siguienteRef(env) {
+  const f = await env.DB.prepare(
+    "SELECT MAX(CAST(substr(ref, 4) AS INTEGER)) AS m FROM pedidos WHERE ref GLOB 'SR-[0-9]*' AND ref NOT GLOB 'SR-*[^0-9]*'"
+  ).first();
+  return `SR-${Math.max(100, (f && f.m) || 0) + 1}`;
+}
+
 const fechaEntrega = "date(datetime((SELECT MAX(h.fecha) FROM pedido_historial h WHERE h.pedido_id = p.id AND h.estado = 'entregado'), '-5 hours'))";
 
 async function ventasCerradas(env, desde, hasta) {
