@@ -10,7 +10,7 @@
 
 ## El negocio
 Personal shopper: compra en EE. UU. y vende en Colombia. Dos servicios: **entrega inmediata** (stock en Colombia) y **encargos USA** (15 a 20 días hábiles).
-Abono 50% para separar, el pedido se cierra por WhatsApp. Envío fijo **$20.000**, gratis en compras **superiores a $500.000**. Pago: transferencia Bancolombia, Bre-B, tarjeta/link de pago (+5%, datáfono Bold propio). **Pago 50-50 (opcional, para generar confianza): 50% anticipo y 50% contra entrega**; el cliente también puede pagar el total. Empaque de regalo opcional $9.900. En el servidor `ENVIO_NACIONAL` y `EMPAQUE_REGALO` mandan sobre la base de datos (sin migración). Si no recibe en 15 días calendario tras el aviso, se considera abandonado.
+Abono 50% para separar, el pedido se cierra por WhatsApp. Envío fijo **$15.000** a todo el país, **gratis en Bogotá** y en compras **superiores a $500.000**. Pago: transferencia Bancolombia, Bre-B, tarjeta/link de pago (+5%, datáfono Bold propio). **Pago 50-50 (opcional, para generar confianza): 50% anticipo y 50% contra entrega**; el cliente también puede pagar el total. Empaque de regalo opcional $9.900. En el servidor `ENVIO_NACIONAL` y `EMPAQUE_REGALO` mandan sobre la base de datos (sin migración). Si no recibe en 15 días calendario tras el aviso, se considera abandonado.
 Políticas cargadas en `#politicas`. No poner en el sitio avisos de "pendiente de abogado" (pedido del Jefe). Ver `PENDIENTES.md`.
 
 ## Infraestructura (ya hecha)
@@ -32,3 +32,9 @@ PageSpeed móvil era 69 por CLS 0.875 (el pie saltaba al cargar productos). Arre
 
 ## Ficha de producto (hecho 18-dic-2026, por revisar con el Jefe)
 Galería con miniaturas + zoom (lightbox), "Últimas unidades" (solo si quedan ≤3 reales; el servidor manda `q`), descripción editable desde el panel, bloque de garantías, "Te puede interesar", vista rápida en tarjetas, barra fija en celular, barra fina con 10% por 3 prendas y envío gratis >$500.000. Descuento 3 prendas = 10% calculado en `src/index.js` (`DESC_DESDE`, `DESC_PCT`) y en `js/tienda.js` (`valores()`); `pedidos.subtotal` guarda el neto ya descontado. Sin migraciones nuevas. Pendiente: confirmar con el Jefe si el envío gratis cuenta sobre el neto (así está hecho) y su feedback visual.
+
+## Cupones, pedidos y productos (hecho 19-dic-2026)
+- Cupones (influencers): se guardan en `configuracion` clave `cupones` (sin migración); panel sección "Cupones"; el cliente los aplica en el checkout (`/api/cupon`). No se suman al 10% por 3 prendas (se aplica el más alto). Los pedidos con cupón quedan marcados `[CUPÓN CÓDIGO -X%]` al inicio de la dirección (así se cuentan los usos). Nunca se publican en `/api/tienda`.
+- Solo el Jefe (`dueno`): cancelar, registrar devolución (= cancelado + nota "[DEVOLUCIÓN]", el CHECK de la base no permite estado nuevo sin migración) y borrar pedidos; borrar productos definitivamente (`DELETE ...?definitivo=1`). Cancelar/borrar devuelve el stock.
+- Envío gratis en Bogotá: `esBogota()` en servidor y tienda. Empaque de regalo con icono; aviso animado "¡Ganaste envío gratis!" al pasar de $500.000.
+- Para probar el servidor en local: `npm i wrangler` en una carpeta aparte, `wrangler d1 migrations apply srselect-db --local`, `node scripts/crear-usuario.mjs ...`, `wrangler dev --local`.

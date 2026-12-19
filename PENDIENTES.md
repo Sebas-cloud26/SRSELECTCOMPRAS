@@ -13,7 +13,7 @@
 
 ## Hecho
 - Dominio srselectshop.com comprado y tienda publicada en Cloudflare.
-- Envío fijo $20.000, gratis en compras superiores a $500.000. Entrega 15 a 20 días hábiles.
+- Envío fijo $15.000 (gratis en Bogotá), gratis en compras superiores a $500.000. Entrega 15 a 20 días hábiles.
 
 ## Fase 1 · tienda real con servidor
 - ✅ Base de datos D1 `srselect-db` creada con tablas y catálogo de ejemplo.
