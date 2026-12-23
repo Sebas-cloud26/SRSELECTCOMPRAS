@@ -42,9 +42,13 @@
   const deCategoria = (p, c) => (norm(c) === "calzado" ? CALZADO.test(norm(p.categoria)) : norm(p.categoria) === norm(c));
   // Búsqueda: todas las palabras deben aparecer, en cualquier orden y en singular o plural ("polo negro hombre")
   const coincide = (p, q) => {
-    const en = norm(`${p.nombre} ${p.marca} ${p.categoria} ${esTec(p) ? "" : p.genero === "unisex" ? "unisex hombre mujer" : p.genero} ${CALZADO.test(norm(p.categoria)) ? "calzado zapatos" : ""}`);
+    const en = norm(`${p.nombre} ${p.color || ""} ${p.marca} ${p.categoria} ${esTec(p) ? "" : p.genero === "unisex" ? "unisex hombre mujer" : p.genero} ${CALZADO.test(norm(p.categoria)) ? "calzado zapatos" : ""}`);
     return norm(q).split(" ").filter((w) => !["de", "para", "la", "el", "en", "y"].includes(w)).every((w) => en.includes(w.length > 4 ? w.replace(/(es|s)$/, "") : w));
   };
+  // Nombre con su color: "Camiseta Hugo · Verde militar" (si el nombre ya trae el color, no se repite)
+  const colorDe = (p) => (p.color && !norm(p.nombre).includes(norm(p.color)) ? p.color : "");
+  const nombreColor = (p) => p.nombre + (colorDe(p) ? ` · ${p.color}` : "");
+  const lineaColor = (p) => (colorDe(p) ? `<span class="color-p">${esc(p.color)}</span>` : "");
   const esUnica = (t) => norm(t) === "unica";
 
   function aviso(txt) {
@@ -56,7 +60,7 @@
   }
 
   function foto(p, ancho) {
-    if (p.fotos && p.fotos[0]) return `<img src="${esc(p.fotos[0])}" alt="${esc(p.nombre)}" loading="lazy" width="${ancho}">`;
+    if (p.fotos && p.fotos[0]) return `<img src="${esc(p.fotos[0])}" alt="${esc(nombreColor(p))}" loading="lazy" width="${ancho}">`;
     return `<div class="ph"><div class="ph__m"><div class="ph__marca">${esc(p.marca)}</div><div class="ph__cat">${esc(p.categoria)}</div></div></div>`;
   }
 
@@ -67,7 +71,7 @@
         <span class="prod__vista" role="button" tabindex="0" data-vista="${p.id}">Vista rápida</span></div>
       <div class="prod__info">
         <span class="prod__marca">${esc(p.marca)}</span>
-        <h3 class="prod__nom">${esc(p.nombre)}</h3>
+        <h3 class="prod__nom">${esc(p.nombre)}</h3>${lineaColor(p)}
         <span class="prod__precio">${pesos(p.precio)}</span>
         ${e !== "disponible" ? `<span class="prod__abono">Sepáralo con ${pesos(abono(p.precio))}</span>` : ""}
       </div></a>`;
@@ -162,7 +166,7 @@
       const p = porId(i.id);
       return `<div class="c-item">
         <div class="c-item__foto">${foto(p, 72)}</div>
-        <div><h3>${esc(p.nombre)}</h3><small>${esc(p.marca)}${esUnica(i.talla) ? "" : ` · Talla ${esc(i.talla)}`}</small><small>${ESTADOS[i.estado].talla}</small>
+        <div><h3>${esc(nombreColor(p))}</h3><small>${esc(p.marca)}${esUnica(i.talla) ? "" : ` · Talla ${esc(i.talla)}`}</small><small>${ESTADOS[i.estado].talla}</small>
           <div class="cantidad"><button data-cant="${n}" data-d="-1" aria-label="Quitar uno">−</button><output>${i.cant}</output><button data-cant="${n}" data-d="1" aria-label="Agregar uno">+</button></div></div>
         <div class="c-item__der">${pesos(p.precio * i.cant)}<br><button data-quitar="${n}">Quitar</button></div>
       </div>`;
@@ -615,7 +619,7 @@
     const fs = p.fotos || [];
     if (!fs.length) return `<div class="gal"><div class="gal__main">${foto(p, 700)}</div></div>`;
     return `<div class="gal" data-gal>
-      <div class="gal__main" data-zoom title="Toca para ampliar"><img src="${esc(fs[0])}" alt="${esc(p.nombre)}" width="700" fetchpriority="high"><span class="gal__lupa" aria-hidden="true">＋ Ampliar</span></div>
+      <div class="gal__main" data-zoom title="Toca para ampliar"><img src="${esc(fs[0])}" alt="${esc(nombreColor(p))}" width="700" fetchpriority="high"><span class="gal__lupa" aria-hidden="true">＋ Ampliar</span></div>
       ${fs.length > 1 ? `<div class="gal__mini">${fs.map((u, i) => `<button class="gal__m" data-foto="${i}" aria-label="Ver foto ${i + 1}" aria-pressed="${i === 0}"><img src="${esc(u)}" alt="" loading="lazy" width="120"></button>`).join("")}</div>` : ""}
     </div>`;
   }
@@ -694,12 +698,12 @@
       <div class="ficha">
         ${galeria(p)}
         <div class="ficha__info">
-          <div><span class="prod__marca">${esc(p.marca)}</span><h1>${esc(p.nombre)}</h1></div>
+          <div><span class="prod__marca">${esc(p.marca)}</span><h1>${esc(p.nombre)}</h1>${lineaColor(p)}</div>
           <div class="ficha__precio">${pesos(p.precio)}</div>
           <p class="ficha__pago"><b>Pago 50-50 disponible:</b> ${C.abonoPorcentaje}% de anticipo y ${100 - C.abonoPorcentaje}% contra entrega. También puedes pagar el total.</p>
           <p class="ficha__promo">Lleva ${DESC_DESDE} prendas y recibe <b>${DESC_PCT}% de descuento</b>.</p>
           ${bloqueCompra(p)}
-          <a class="ficha__wa" target="_blank" rel="noopener" href="${waLink(`Hola ${C.nombre}, tengo una pregunta sobre: ${p.marca} ${p.nombre}`)}">¿Dudas? Pregúntanos por WhatsApp</a>
+          <a class="ficha__wa" target="_blank" rel="noopener" href="${waLink(`Hola ${C.nombre}, tengo una pregunta sobre: ${p.marca} ${nombreColor(p)}`)}">¿Dudas? Pregúntanos por WhatsApp</a>
           <ul class="garantias">
             <li><b>Envíos a todo Colombia</b><span>Por ${esc(C.transportadoras.join(" o "))}</span></li>
             <li><b>100% original</b><span>Comprado directamente en Estados Unidos</span></li>
@@ -750,7 +754,7 @@
       <button class="vr__x" aria-label="Cerrar">✕</button>
       <div class="vr__foto">${foto(p, 500)}</div>
       <div class="vr__info">
-        <span class="prod__marca">${esc(p.marca)}</span><h2>${esc(p.nombre)}</h2>
+        <span class="prod__marca">${esc(p.marca)}</span><h2>${esc(p.nombre)}</h2>${lineaColor(p)}
         <div class="ficha__precio">${pesos(p.precio)}</div>
         ${corta ? `<p class="vr__desc">${esc(corta)}${(p.descripcion || "").length > 140 ? "…" : ""} <a href="#producto-${p.id}" class="vr__ver">Ver detalles</a></p>` : ""}
         ${bloqueCompra(p)}
@@ -777,7 +781,7 @@
   function resumenHTML(items, envio, o = {}) {
     const r = calc(items, { envio, regalo: o.regalo, modalidad: o.modalidad, ciudad: o.ciudad, ...("cupon" in o ? { cupon: o.cupon } : {}) });
     return `
-      ${items.map((i) => { const p = porId(i.id); return `<div class="r-item"><span>${i.cant} × ${esc(p.nombre)}${esUnica(i.talla) ? "" : ` · ${esc(i.talla)}`}</span><span>${pesos(p.precio * i.cant)}</span></div>`; }).join("")}
+      ${items.map((i) => { const p = porId(i.id); return `<div class="r-item"><span>${i.cant} × ${esc(nombreColor(p))}${esUnica(i.talla) ? "" : ` · ${esc(i.talla)}`}</span><span>${pesos(p.precio * i.cant)}</span></div>`; }).join("")}
       ${r.desc ? `<div class="linea linea--desc"><span>${esc(r.etiqueta)}</span><span>−${pesos(r.desc)}</span></div>` : ""}
       <div class="linea"><span>Productos</span><span>${pesos(r.sub)}</span></div>
       <div class="linea"><span>Envío nacional</span><span>${r.envio ? pesos(r.envio) : "Gratis"}</span></div>
@@ -895,7 +899,7 @@
 
   function mensajePedido(pd) {
     const r = calc(pd.items, { envio: pd.envio, regalo: pd.regalo, modalidad: pd.modalidad, cupon: pd.cupon || null });
-    const lineas = pd.items.map((i) => { const p = porId(i.id); return `• ${i.cant} × ${p.marca} ${p.nombre} (${esUnica(i.talla) ? "" : `talla ${i.talla}, `}${ESTADOS[i.estado].talla}) ${pesos(p.precio * i.cant)}`; });
+    const lineas = pd.items.map((i) => { const p = porId(i.id); return `• ${i.cant} × ${p.marca} ${nombreColor(p)} (${esUnica(i.talla) ? "" : `talla ${i.talla}, `}${ESTADOS[i.estado].talla}) ${pesos(p.precio * i.cant)}`; });
     return [`Hola ${C.nombre}, hice el pedido *${pd.ref}*`, "", ...lineas, "",
       ...(r.desc ? [`${r.etiqueta}: −${pesos(r.desc)}`] : []),
       `Productos: ${pesos(r.sub)}`, `Envío: ${r.envio ? pesos(r.envio) : "Gratis"}`,

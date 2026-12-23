@@ -192,9 +192,9 @@ async function cargarProductos(env, soloPublicados) {
 async function tienda(env) {
   const [productos, cfg] = await Promise.all([cargarProductos(env, true), configuracion(env)]);
   // La tienda no necesita saber cuántas unidades exactas hay
-  // ni los datos internos (código, costo, referencia, nota)
+  // ni los datos internos (código, costo, referencia, nota). El color sí se muestra.
   for (const p of productos) {
-    for (const k of ["publicado", "codigo", "costo", "ref_marca", "nota", "color"]) delete p[k];
+    for (const k of ["publicado", "codigo", "costo", "ref_marca", "nota"]) delete p[k];
     // Solo se avisa "últimas unidades" cuando de verdad quedan 3 o menos
     p.tallas = p.tallas.map(({ t, e, stock }) => (e === "disponible" && stock > 0 && stock <= 3 ? { t, e, q: stock } : { t, e }));
   }
@@ -211,6 +211,9 @@ function costoEnvio(cfg, subtotal, ciudad) {
   if (cfg.envioGratisDesde != null && subtotal > cfg.envioGratisDesde) return 0;
   return cfg.envio;
 }
+
+// El pedido guarda el nombre con su color ("Camiseta Hugo · Verde") para no confundir prendas iguales
+const nombreColor = (p) => (p.color && !p.nombre.toLowerCase().includes(p.color.toLowerCase()) ? `${p.nombre} · ${p.color}` : p.nombre);
 
 const MAX_PEDIDOS_HORA = 6; // por conexión
 
@@ -243,7 +246,7 @@ async function crearPedido(request, env, ctx) {
   if (!ids.length) falla(400, "Tu carrito está vacío.");
   const marcas = ids.map(() => "?").join(",");
   const [prods, tallas] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, codigo, nombre, marca, precio, costo FROM productos WHERE publicado = 1 AND id IN (${marcas})`).bind(...ids),
+    env.DB.prepare(`SELECT id, codigo, nombre, marca, color, precio, costo FROM productos WHERE publicado = 1 AND id IN (${marcas})`).bind(...ids),
     env.DB.prepare(`SELECT producto_id, talla, estado FROM producto_tallas WHERE producto_id IN (${marcas})`).bind(...ids),
   ]);
   const P = new Map(prods.results.map((p) => [p.id, p]));
@@ -258,7 +261,7 @@ async function crearPedido(request, env, ctx) {
     const estado = T.get(`${p.id}|${talla}`);
     if (!estado) falla(409, `La talla ${talla} de ${p.nombre} ya no está disponible.`);
     if (!(cant >= 1 && cant <= (cfg.maxUnidades || 10))) falla(400, "Revisa las cantidades.");
-    items.push({ producto_id: p.id, codigo: p.codigo, marca: p.marca, nombre: p.nombre, talla, estado, precio: p.precio, costo: p.costo || null, cantidad: cant });
+    items.push({ producto_id: p.id, codigo: p.codigo, marca: p.marca, nombre: nombreColor(p), talla, estado, precio: p.precio, costo: p.costo || null, cantidad: cant });
   }
 
   const bruto = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
@@ -610,7 +613,7 @@ async function ventaExterna(request, env, yo) {
   const ids = [...new Set(lineas.map((l) => entero(l.producto_id)).filter((n) => n > 0))];
   const marcas = ids.map(() => "?").join(",");
   const [prods, tallas] = ids.length ? await env.DB.batch([
-    env.DB.prepare(`SELECT id, codigo, nombre, marca, costo FROM productos WHERE id IN (${marcas})`).bind(...ids),
+    env.DB.prepare(`SELECT id, codigo, nombre, marca, color, costo FROM productos WHERE id IN (${marcas})`).bind(...ids),
     env.DB.prepare(`SELECT producto_id, talla, estado, stock FROM producto_tallas WHERE producto_id IN (${marcas})`).bind(...ids),
   ]) : [{ results: [] }, { results: [] }];
   const P = new Map(prods.results.map((p) => [p.id, p]));
@@ -630,7 +633,7 @@ async function ventaExterna(request, env, yo) {
         pedido.set(k, (pedido.get(k) || 0) + cant);
         if (pedido.get(k) > t.stock) falla(409, `De ${p.nombre} talla ${talla} solo quedan ${t.stock} en el inventario.`);
       }
-      items.push({ producto_id: p.id, codigo: p.codigo, marca: p.marca, nombre: p.nombre, talla, estado: t.estado, precio, costo: p.costo || null, cantidad: cant });
+      items.push({ producto_id: p.id, codigo: p.codigo, marca: p.marca, nombre: nombreColor(p), talla, estado: t.estado, precio, costo: p.costo || null, cantidad: cant });
     } else {
       const nombre = texto(l.nombre, 120);
       if (!nombre) falla(400, "Escribe el nombre del producto que no está en el inventario.");

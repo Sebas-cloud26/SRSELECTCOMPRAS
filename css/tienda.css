@@ -562,3 +562,6 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .cupon__msg { margin: 6px 0 0; font-size: 13px; min-height: 18px; }
 .cupon__msg--ok { color: var(--ok); } .cupon__msg--mal { color: #B3261E; }
 @media (prefers-reduced-motion: reduce) { .premio, .premio__ico, .premio::after { animation: none; } }
+
+/* Color del producto */
+.color-p { display: block; margin-top: 2px; font-size: 13px; color: var(--gris-6); }
