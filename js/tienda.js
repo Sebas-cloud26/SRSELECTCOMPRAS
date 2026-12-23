@@ -34,7 +34,18 @@
   const esTec = (p) => /^tecnolog/i.test(p.categoria);
   const deGenero = (p, g) => !esTec(p) && (p.genero === g || p.genero === "unisex");
   const categoriasDe = (g) => [...new Set(P.filter((p) => deGenero(p, g)).map((p) => p.categoria))].sort();
-  const marcasTodas = () => [...new Set([...C.marcas, ...P.map((p) => p.marca)])];
+  // Comparar sin importar mayúsculas, tildes ni espacios de más
+  const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const marcasTodas = () => [...new Map([...P.map((p) => p.marca), ...C.marcas].map((m) => [norm(m), m])).values()].sort((a, b) => a.localeCompare(b, "es"));
+  // "Calzado" reúne tenis, zapatos, sandalias, botas...
+  const CALZADO = /^(calzado|tenis|zapat|sandalia|bota|botin|tacon|mocasin|chancla|baleta|zueco)/;
+  const deCategoria = (p, c) => (norm(c) === "calzado" ? CALZADO.test(norm(p.categoria)) : norm(p.categoria) === norm(c));
+  // Búsqueda: todas las palabras deben aparecer, en cualquier orden y en singular o plural ("polo negro hombre")
+  const coincide = (p, q) => {
+    const en = norm(`${p.nombre} ${p.marca} ${p.categoria} ${esTec(p) ? "" : p.genero === "unisex" ? "unisex hombre mujer" : p.genero} ${CALZADO.test(norm(p.categoria)) ? "calzado zapatos" : ""}`);
+    return norm(q).split(" ").filter((w) => !["de", "para", "la", "el", "en", "y"].includes(w)).every((w) => en.includes(w.length > 4 ? w.replace(/(es|s)$/, "") : w));
+  };
+  const esUnica = (t) => norm(t) === "unica";
 
   function aviso(txt) {
     const a = $("#aviso");
@@ -65,9 +76,11 @@
   /* ---------- Filtros del catálogo ---------- */
   const FILTRO_VACIO = { genero: "", marca: "", categoria: "", disp: "", q: "" };
   let filtro = { ...FILTRO_VACIO };
+  let seccion = { ...FILTRO_VACIO }; // por dónde entró el cliente (menú, marca, búsqueda)
 
   function irCatalogo(f) {
     filtro = { ...FILTRO_VACIO, ...f };
+    seccion = { ...filtro };
     if (location.hash === "#catalogo") render();
     else location.hash = "catalogo";
   }
@@ -149,7 +162,7 @@
       const p = porId(i.id);
       return `<div class="c-item">
         <div class="c-item__foto">${foto(p, 72)}</div>
-        <div><h3>${esc(p.nombre)}</h3><small>${esc(p.marca)} · Talla ${esc(i.talla)}</small><small>${ESTADOS[i.estado].talla}</small>
+        <div><h3>${esc(p.nombre)}</h3><small>${esc(p.marca)}${esUnica(i.talla) ? "" : ` · Talla ${esc(i.talla)}`}</small><small>${ESTADOS[i.estado].talla}</small>
           <div class="cantidad"><button data-cant="${n}" data-d="-1" aria-label="Quitar uno">−</button><output>${i.cant}</output><button data-cant="${n}" data-d="1" aria-label="Agregar uno">+</button></div></div>
         <div class="c-item__der">${pesos(p.precio * i.cant)}<br><button data-quitar="${n}">Quitar</button></div>
       </div>`;
@@ -232,7 +245,7 @@
     grupo("Marcas", $("#menuMarcas").innerHTML) +
     grupo("Mujer", $('[data-menu-genero="mujer"]').innerHTML) +
     grupo("Hombre", $('[data-menu-genero="hombre"]').innerHTML) +
-    `<a href="#catalogo" data-ir="${ir({ categoria: "Tenis" })}">Calzado</a>` +
+    `<a href="#catalogo" data-ir="${ir({ categoria: "Calzado" })}">Calzado</a>` +
     `<a href="#catalogo" data-ir="${ir({ genero: "tecnologia" })}">Tecnología</a>` +
     `<a href="#catalogo" data-ir="${ir({ disp: "disponible" })}">Entrega inmediata</a>` +
     `<a href="#encargos" class="oro" data-cerrar>Encargos USA</a>`;
@@ -471,45 +484,62 @@
     if (quieto) $$(".genero__vid").forEach((v) => { v.removeAttribute("autoplay"); v.pause(); });
   }
 
+  const pasa = (p, f) =>
+    (!f.genero || (f.genero === "tecnologia" ? esTec(p) : deGenero(p, f.genero))) &&
+    (!f.marca || norm(p.marca) === norm(f.marca)) &&
+    (!f.categoria || deCategoria(p, f.categoria)) &&
+    (!f.disp || p.tallas.some((t) => t.e === f.disp)) &&
+    (!f.q || coincide(p, f.q));
+
   function vCatalogo() {
-    const opciones = (lista, valor, todos) => `<option value="">${todos}</option>` +
-      lista.map((v) => `<option${v === valor ? " selected" : ""}>${esc(v)}</option>`).join("");
-    const cats = [...new Set(P.map((p) => p.categoria))].sort();
-    const titulo = filtro.marca || filtro.categoria || ({ mujer: "Mujer", hombre: "Hombre", tecnologia: "Tecnología" }[filtro.genero] || "") ||
-      (filtro.disp === "disponible" ? "Entrega inmediata" : "Catálogo");
-    const pill = (campo, val, txt) => `<button data-f="${campo}" data-v="${val}" aria-pressed="${filtro[campo] === val}">${txt}</button>`;
+    const titulo = seccion.marca || (seccion.q ? `Resultados para "${seccion.q}"` : "") || seccion.categoria ||
+      ({ mujer: "Mujer", hombre: "Hombre", tecnologia: "Tecnología" }[seccion.genero] || "") ||
+      (seccion.disp === "disponible" ? "Entrega inmediata" : "Catálogo");
+    const deQuien = seccion.categoria && ({ mujer: "Mujer", hombre: "Hombre" }[seccion.genero] || "");
     return `
-      <div class="cat-cab"><div class="in"><div class="miga"><a href="#inicio">Inicio</a> / Catálogo</div>
+      <div class="cat-cab"><div class="in"><div class="miga"><a href="#inicio">Inicio</a> / Catálogo${deQuien ? " / " + deQuien : ""}</div>
         <h1 class="titulo">${esc(titulo)}</h1><p class="sub">Entrega inmediata o por encargo. Pago 50-50: ${C.abonoPorcentaje}% de anticipo y ${100 - C.abonoPorcentaje}% contra entrega.</p></div></div>
       <div class="in">
-        <div class="filtros" role="search">
-          <div class="pills">${pill("genero", "", "Todos")}${pill("genero", "mujer", "Mujer")}${pill("genero", "hombre", "Hombre")}${pill("genero", "tecnologia", "Tecnología")}</div>
-          <select data-f="marca" aria-label="Marca">${opciones(marcasTodas(), filtro.marca, "Todas las marcas")}</select>
-          <select data-f="categoria" aria-label="Categoría">${opciones(cats, filtro.categoria, "Todas las categorías")}</select>
-          <select data-f="disp" aria-label="Disponibilidad">
-            <option value="">Toda disponibilidad</option>
-            ${Object.entries(ESTADOS).map(([k, v]) => `<option value="${k}"${filtro.disp === k ? " selected" : ""}>${v.chip}</option>`).join("")}
-          </select>
-          <input type="search" data-f="q" value="${esc(filtro.q)}" placeholder="Buscar" aria-label="Buscar en el catálogo">
-        </div>
-        <p class="conteo" id="conteo"></p>
+        <div class="filtros" id="filtros" role="group" aria-label="Filtros"></div>
         <div class="rejilla" id="resultados" style="padding-bottom:90px"></div>
       </div>`;
   }
 
+  // Solo se muestran los filtros que sirven en cada sección (seccion = por dónde entró el cliente):
+  // Mujer / Hombre → solo marca · Marca → hombre/mujer y categoría · Categoría → hombre/mujer y marca · Tecnología → solo marca.
+  // Cada lista trae únicamente opciones que sí tienen productos.
+  function pintarFiltros(total) {
+    const con = (campo) => P.filter((p) => pasa(p, { ...filtro, [campo]: "" }));
+    const lista = (campo, todas, valores, texto = (v) => v) => {
+      const minimo = campo === "marca" && seccion.genero ? 1 : 2; // en Mujer / Hombre / Tecnología la marca siempre se ve
+      if (valores.length < minimo && !filtro[campo]) return "";
+      const actual = filtro[campo];
+      return `<label class="f-lista${actual ? " f-lista--on" : ""}"><span>${esc(actual ? texto(actual) : todas)}</span>
+        <select data-f="${campo}" aria-label="${todas}"><option value="">${todas === "Marca" ? "Todas las marcas" : todas === "Categoría" ? "Todas las categorías" : "Todo"}</option>
+        ${valores.map((v) => `<option value="${esc(v)}"${v === actual ? " selected" : ""}>${esc(texto(v))}</option>`).join("")}</select></label>`;
+    };
+    const unicos = (l) => [...new Set(l)].sort((a, b) => a.localeCompare(b, "es"));
+    const ropa = con("genero").filter((p) => !esTec(p));
+    const genero = seccion.genero || !ropa.length ? "" : `<div class="f-genero">${[["mujer", "Mujer"], ["hombre", "Hombre"]].map(([g, t]) =>
+      `<button type="button" data-g="${g}" aria-pressed="${filtro.genero === g}"${filtro.genero === g || ropa.some((p) => deGenero(p, g)) ? "" : " disabled"}>${t}</button>`).join("")}</div>`;
+    const estados = Object.keys(ESTADOS).filter((k) => con("disp").some((p) => p.tallas.some((t) => t.e === k)));
+    $("#filtros").innerHTML = genero +
+      (seccion.marca ? "" : lista("marca", "Marca", unicos(con("marca").map((p) => p.marca)))) +
+      (seccion.genero || seccion.categoria ? "" : lista("categoria", "Categoría", unicos(con("categoria").map((p) => p.categoria)))) +
+      (seccion.disp ? "" : lista("disp", "Entrega", estados, (k) => ESTADOS[k].chip)) +
+      `<span class="conteo">${total} producto${total === 1 ? "" : "s"}</span>`;
+    $$("#filtros select").forEach((x) => x.addEventListener("change", () => { filtro[x.dataset.f] = x.value; pintarResultados(); }));
+    $$("#filtros [data-g]").forEach((b) => b.addEventListener("click", () => { filtro.genero = filtro.genero === b.dataset.g ? "" : b.dataset.g; pintarResultados(); }));
+  }
+
   function pintarResultados() {
-    const q = filtro.q.toLowerCase();
-    const lista = P.filter((p) =>
-      (!filtro.genero || (filtro.genero === "tecnologia" ? esTec(p) : deGenero(p, filtro.genero))) &&
-      (!filtro.marca || p.marca === filtro.marca) &&
-      (!filtro.categoria || p.categoria === filtro.categoria) &&
-      (!filtro.disp || p.tallas.some((t) => t.e === filtro.disp)) &&
-      (!q || `${p.nombre} ${p.marca} ${p.categoria}`.toLowerCase().includes(q)));
-    const marcaVacia = filtro.marca && !P.some((p) => p.marca === filtro.marca);
-    $("#conteo").textContent = marcaVacia ? "" : `${lista.length} producto${lista.length === 1 ? "" : "s"}`;
-    if (marcaVacia) { $("#resultados").innerHTML = proximamente(filtro.marca); return; }
+    const marcaVacia = seccion.marca && !P.some((p) => norm(p.marca) === norm(seccion.marca));
+    $("#filtros").hidden = !!marcaVacia;
+    if (marcaVacia) { $("#resultados").innerHTML = proximamente(seccion.marca); return; }
+    const lista = P.filter((p) => pasa(p, filtro));
+    pintarFiltros(lista.length);
     $("#resultados").innerHTML = lista.length ? lista.map(tarjeta).join("") :
-      `<div class="vacio"><p>No encontramos productos con esos filtros.</p>
+      `<div class="vacio"><p>No encontramos productos en esta sección.</p>
        <p>¿Lo quieres de Estados Unidos? <a href="${waLink(MSG_COTIZAR)}" target="_blank" rel="noopener">Te lo cotizamos por WhatsApp</a>.</p></div>`;
   }
 
@@ -528,22 +558,12 @@
     </div>`;
   }
 
-  function enlazarCatalogo() {
-    pintarResultados();
-    $$(".filtros [data-f]").forEach((el) => {
-      const ev = el.tagName === "BUTTON" ? "click" : el.tagName === "INPUT" ? "input" : "change";
-      el.addEventListener(ev, () => {
-        filtro[el.dataset.f] = el.tagName === "BUTTON" ? el.dataset.v : el.value;
-        if (el.tagName === "BUTTON") $$(`.pills button`).forEach((b) => b.setAttribute("aria-pressed", String(b === el)));
-        pintarResultados();
-      });
-    });
-  }
+  function enlazarCatalogo() { pintarResultados(); }
 
   /* ---------- Bloque de compra (ficha y vista rápida) ---------- */
   function bloqueCompra(p) {
     return `<div class="compra">
-      <div><div class="tallas__lab">Talla</div>
+      <div${p.tallas.length === 1 && esUnica(p.tallas[0].t) ? " hidden" : ""}><div class="tallas__lab">Talla</div>
         <div class="tallas">${p.tallas.map((t, i) =>
           `<button class="talla talla--${t.e}" data-talla="${i}" aria-pressed="false"><b>${esc(t.t)}</b><small>${t.q ? `Quedan ${t.q}` : ESTADOS[t.e].talla}</small></button>`).join("")}</div></div>
       <div class="c-estado"></div>
@@ -565,7 +585,7 @@
       q(".c-cant").textContent = cant;
       const t = p.tallas[talla];
       q(".c-estado").innerHTML = !t ? "" :
-        (t.q ? `<div class="ultimas">¡Últimas unidades! Solo quedan ${t.q} en talla ${esc(t.t)}.</div>` : "") +
+        (t.q ? `<div class="ultimas">¡Últimas unidades! Solo ${t.q === 1 ? "queda" : "quedan"} ${t.q}${esUnica(t.t) ? "" : ` en talla ${esc(t.t)}`}.</div>` : "") +
         (t.e === "disponible"
           ? `<div class="inmediata">Entrega inmediata: lo despachamos desde Colombia.</div>`
           : `<div class="separa"><p>${t.e === "pronto" ? "Llega pronto · sepáralo hoy con solo el" : "Por encargo · sepáralo hoy con solo el"} ${C.abonoPorcentaje}%</p>
@@ -757,7 +777,7 @@
   function resumenHTML(items, envio, o = {}) {
     const r = calc(items, { envio, regalo: o.regalo, modalidad: o.modalidad, ciudad: o.ciudad, ...("cupon" in o ? { cupon: o.cupon } : {}) });
     return `
-      ${items.map((i) => { const p = porId(i.id); return `<div class="r-item"><span>${i.cant} × ${esc(p.nombre)} · ${esc(i.talla)}</span><span>${pesos(p.precio * i.cant)}</span></div>`; }).join("")}
+      ${items.map((i) => { const p = porId(i.id); return `<div class="r-item"><span>${i.cant} × ${esc(p.nombre)}${esUnica(i.talla) ? "" : ` · ${esc(i.talla)}`}</span><span>${pesos(p.precio * i.cant)}</span></div>`; }).join("")}
       ${r.desc ? `<div class="linea linea--desc"><span>${esc(r.etiqueta)}</span><span>−${pesos(r.desc)}</span></div>` : ""}
       <div class="linea"><span>Productos</span><span>${pesos(r.sub)}</span></div>
       <div class="linea"><span>Envío nacional</span><span>${r.envio ? pesos(r.envio) : "Gratis"}</span></div>
@@ -875,7 +895,7 @@
 
   function mensajePedido(pd) {
     const r = calc(pd.items, { envio: pd.envio, regalo: pd.regalo, modalidad: pd.modalidad, cupon: pd.cupon || null });
-    const lineas = pd.items.map((i) => { const p = porId(i.id); return `• ${i.cant} × ${p.marca} ${p.nombre} (talla ${i.talla}, ${ESTADOS[i.estado].talla}) ${pesos(p.precio * i.cant)}`; });
+    const lineas = pd.items.map((i) => { const p = porId(i.id); return `• ${i.cant} × ${p.marca} ${p.nombre} (${esUnica(i.talla) ? "" : `talla ${i.talla}, `}${ESTADOS[i.estado].talla}) ${pesos(p.precio * i.cant)}`; });
     return [`Hola ${C.nombre}, hice el pedido *${pd.ref}*`, "", ...lineas, "",
       ...(r.desc ? [`${r.etiqueta}: −${pesos(r.desc)}`] : []),
       `Productos: ${pesos(r.sub)}`, `Envío: ${r.envio ? pesos(r.envio) : "Gratis"}`,

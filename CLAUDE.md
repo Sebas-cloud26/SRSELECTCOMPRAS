@@ -48,3 +48,8 @@ Galería con miniaturas + zoom (lightbox), "Últimas unidades" (solo si quedan �
 
 - **Pedidos cancelados/devueltos**: sus pagos NO suman en Finanzas ni Utilidad (salen tachados en Movimientos); por eso el reembolso no se registra como gasto. Los gastos ligados al pedido sí siguen contando (confirmado por el Jefe). Al cancelar un pedido con pagos el panel pregunta si se devolvió el dinero; lo retenido va en `pedidos.anticipo_retenido` (migración `0007`) y se ve en Finanzas → "Abonos de cancelados", aparte, sin sumar a recibido ni a utilidad.
 - **Números de pedido** (web y ventas externas): consecutivos `SR-101`, `SR-102`... (`siguienteRef()` en `src/index.js`, toma el mayor número existente + 1, mínimo 101). Los viejos `SR-2026-...` se ignoran. Fechas del CSV en ISO (AAAA-MM-DD); en el Sheets la columna A de Ventas/Gastos debe tener formato fecha.
+
+## Catálogo: filtros, marcas y tecnología (hecho 23-dic-2026)
+- Marca y categoría se unifican al guardar (`unificar()` en `src/index.js`; ignora mayúsculas, tildes y plural). El panel sugiere mientras se escribe (`sugerir()` en `js/panel.js`). Las listas base están repetidas en `src/index.js`, `js/panel.js` y `js/config.js`: cambiar en las tres.
+- Filtros de la tienda según por dónde entra el cliente (`seccion` en `js/tienda.js`): Mujer/Hombre/Tecnología → solo marca; marca → Mujer/Hombre + categoría; categoría → Mujer/Hombre + marca. "Entrega" sale solo si hay más de un estado. Pedido del Jefe: filtros delicados, sin "Tecnología" junto a Mujer/Hombre.
+- Tecnología: en el panel se elige "Tecnología" y no pide categoría, para quién, color ni tallas (se guarda categoría "Tecnología", unisex, talla "Única", que la tienda no muestra).

@@ -830,8 +830,24 @@ function leerProducto(d) {
   return { p, tallas, fotos };
 }
 
+// Marcas y categorías con una sola forma de escribirse. Si llega "hugo boss" o "camiseta", se guarda "Hugo Boss" / "Camisetas".
+// (Misma lista en js/config.js y js/panel.js para las sugerencias.)
+const MARCAS_BASE = ["Nike", "Adidas", "Michael Kors", "Karl Lagerfeld", "Coach", "Nautica", "Hugo Boss", "Calvin Klein", "Puma", "Guess", "Tommy Hilfiger", "Under Armour", "U.S. Polo Assn."];
+const CATEGORIAS_BASE = ["Camisetas", "Polos", "Camisas", "Blusas", "Buzos", "Chaquetas", "Pantalones", "Jeans", "Shorts", "Sudaderas", "Vestidos", "Ropa interior", "Medias", "Tenis", "Zapatos", "Sandalias", "Gorras", "Bolsos", "Billeteras", "Cinturones", "Relojes", "Gafas", "Perfumes", "Accesorios", "Tecnología"];
+const claveTexto = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, "")
+  .split(" ").filter(Boolean).map((w) => (w.length > 3 ? w.replace(/(es|s|e)$/, "") : w)).join(" ");
+async function unificar(env, campo, base, valor) {
+  const k = claveTexto(valor);
+  const enBase = base.find((x) => claveTexto(x) === k);
+  if (enBase || !k) return enBase || valor;
+  const { results } = await env.DB.prepare(`SELECT ${campo} AS v FROM productos GROUP BY ${campo} ORDER BY COUNT(*) DESC`).all();
+  return results.find((r) => claveTexto(r.v) === k)?.v || valor[0].toUpperCase() + valor.slice(1);
+}
+
 async function guardarProducto(request, env, id) {
   const { p, tallas, fotos } = leerProducto(await cuerpo(request));
+  p.marca = await unificar(env, "marca", MARCAS_BASE, p.marca);
+  p.categoria = await unificar(env, "categoria", CATEGORIAS_BASE, p.categoria);
   if (id === null) {
     const fila = await env.DB.prepare(
       "INSERT INTO productos (nombre, marca, genero, categoria, precio, descripcion, destacado, publicado, color, ref_marca, nota, costo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id"

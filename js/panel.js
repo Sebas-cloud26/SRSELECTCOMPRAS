@@ -561,28 +561,72 @@
     $$("[data-edit]").forEach((x) => x.addEventListener("click", () => abrirFicha(D.productos.find((p) => p.id === Number(x.dataset.edit)))));
   }
 
+  // Memoria al escribir: sugiere lo que ya existe y corrige mayúsculas, tildes y singular/plural
+  const CATEGORIAS = ["Camisetas", "Polos", "Camisas", "Blusas", "Buzos", "Chaquetas", "Pantalones", "Jeans", "Shorts", "Sudaderas", "Vestidos", "Ropa interior", "Medias", "Tenis", "Zapatos", "Sandalias", "Gorras", "Bolsos", "Billeteras", "Cinturones", "Relojes", "Gafas", "Perfumes", "Accesorios"];
+  const COLORES = ["Blanco", "Negro", "Azul oscuro", "Azul", "Gris", "Beige", "Café", "Verde", "Verde militar", "Rojo", "Rosado"];
+  const TEC = "Tecnología";
+  const sinTilde = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+  const claveTexto = (t) => sinTilde(t).split(" ").map((w) => (w.length > 3 ? w.replace(/(es|s|e)$/, "") : w)).join(" ");
+  const esTec = (p) => sinTilde(p.categoria).startsWith("tecnolog");
+  function memoria(base, campo) {
+    const m = new Map();
+    [...base, ...D.productos.map((p) => p[campo])].forEach((v) => { const k = claveTexto(v); if (k && !m.has(k)) m.set(k, v); });
+    return [...m.values()];
+  }
+  // corrige: al salir de la casilla, cambia lo escrito por la forma ya guardada
+  function sugerir(input, lista, { corrige = true, nuevo = "" } = {}) {
+    const caja = document.createElement("div");
+    caja.className = "sug"; caja.hidden = true;
+    input.setAttribute("autocomplete", "off"); input.setAttribute("autocorrect", "off");
+    input.after(caja);
+    const cerrar = () => { caja.hidden = true; };
+    const elegir = (v) => { input.value = v; cerrar(); };
+    const ver = () => {
+      const q = sinTilde(input.value);
+      const hay = !q ? [] : lista.filter((v) => sinTilde(v).split(" ").some((w, i, a) => a.slice(i).join(" ").startsWith(q)))
+        .sort((a, b) => sinTilde(b).startsWith(q) - sinTilde(a).startsWith(q)).slice(0, 5);
+      const igual = lista.some((v) => claveTexto(v) === claveTexto(q));
+      if (!q || (hay.length === 1 && hay[0] === input.value)) return cerrar();
+      caja.innerHTML = hay.map((v) => `<button type="button" tabindex="-1" data-v="${esc(v)}">${esc(v)}</button>`).join("") +
+        (nuevo && !igual && !hay.length ? `<small>${nuevo}</small>` : "");
+      caja.hidden = !caja.innerHTML;
+    };
+    input.addEventListener("input", ver);
+    input.addEventListener("focus", ver);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") cerrar();
+      if (e.key === "Enter" && !caja.hidden) { e.preventDefault(); const b = $("button", caja); if (b) elegir(b.dataset.v); else cerrar(); }
+    });
+    input.addEventListener("blur", () => {
+      cerrar();
+      if (corrige) input.value = lista.find((v) => claveTexto(v) === claveTexto(input.value)) || input.value.trim().replace(/^./, (c) => c.toUpperCase());
+    });
+    caja.addEventListener("pointerdown", (e) => e.preventDefault()); // que la casilla no pierda el foco antes de elegir
+    caja.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) elegir(b.dataset.v); });
+  }
+
   function abrirFicha(p) {
     const nuevo = !p;
     const d = p || { nombre: "", marca: "", categoria: "", genero: "mujer", precio: "", costo: "", color: "", ref_marca: "", nota: "", descripcion: "", tallas: [], fotos: [], destacado: false, publicado: true };
     const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
       <div class="modal__cab"><h2>${nuevo ? "Agregar producto" : "Editar producto"}${!nuevo && d.codigo ? ` <span class="codigo">${esc(d.codigo)}</span>` : ""}</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
+      <div class="tipo-p" role="group" aria-label="Tipo de producto"><button type="button" data-tipo="ropa">Ropa y accesorios</button><button type="button" data-tipo="tec">Tecnología</button></div>
       <div class="rejilla-2">
         <div class="campo"><label for="pNombre">Nombre</label><input id="pNombre" value="${esc(d.nombre)}" required></div>
-        <div class="campo"><label for="pMarca">Marca</label><input id="pMarca" list="listaMarcas" value="${esc(d.marca)}" required>
-          <datalist id="listaMarcas">${C.marcas.map((m) => `<option value="${esc(m)}">`).join("")}</datalist></div>
-        <div class="campo"><label for="pCat">Categoría</label><input id="pCat" list="listaCats" value="${esc(d.categoria)}" required>
-          <datalist id="listaCats">${[...new Set(D.productos.map((x) => x.categoria))].map((c) => `<option value="${esc(c)}">`).join("")}</datalist></div>
-        <div class="campo"><label for="pGen">Para</label><select id="pGen">${["mujer", "hombre", "unisex"].map((g) => `<option ${g === d.genero ? "selected" : ""}>${g}</option>`).join("")}</select></div>
-        <div class="campo"><label for="pColor">Color</label><input id="pColor" list="listaColores" value="${esc(d.color || "")}" placeholder="Blanco">
-          <datalist id="listaColores">${["Blanco", "Negro", "Azul oscuro", "Azul", "Gris", "Beige", "Café", "Verde", "Rojo", "Rosado"].map((c) => `<option value="${c}">`).join("")}</datalist></div>
+        <div class="campo"><label for="pMarca">Marca</label><input id="pMarca" value="${esc(d.marca)}" required></div>
+        <div class="campo" data-ropa><label for="pCat">Categoría</label><input id="pCat" value="${esc(esTec(d) ? "" : d.categoria)}" placeholder="Camisetas, Polos, Gorras…" required></div>
+        <div class="campo" data-ropa><label for="pGen">Para</label><select id="pGen">${["mujer", "hombre", "unisex"].map((g) => `<option ${g === d.genero ? "selected" : ""}>${g}</option>`).join("")}</select></div>
+        <div class="campo" data-ropa><label for="pColor">Color</label><input id="pColor" value="${esc(d.color || "")}" placeholder="Blanco"></div>
+        <div class="campo" data-tec><label for="pDispo">Disponibilidad</label><select id="pDispo">${Object.entries(ESTADO_TALLA_PANEL).map(([k, v]) => `<option value="${k}"${k === (d.tallas[0]?.e || "disponible") ? " selected" : ""}>${v}</option>`).join("")}</select></div>
+        <div class="campo" data-tec id="campoUds"><label for="pUds">Unidades en Colombia</label><input id="pUds" inputmode="numeric" value="${esTec(d) ? d.tallas.reduce((a, t) => a + (t.e === "disponible" ? t.stock : 0), 0) || 1 : 1}"></div>
         <div class="campo"><label for="pPrecio">Precio de venta (COP)</label><input id="pPrecio" inputmode="numeric" value="${esc(d.precio)}" required></div>
         <div class="campo"><label for="pCosto">Costo por unidad (COP) <small>· interno</small></label><input id="pCosto" inputmode="numeric" value="${esc(d.costo || "")}" placeholder="Opcional"></div>
         <div class="campo"><label for="pRef">Ref. de la etiqueta <small>· interno</small></label><input id="pRef" value="${esc(d.ref_marca || "")}" placeholder="Opcional"></div>
         <div class="campo" style="grid-column:1/-1"><label for="pDesc">Descripción del producto <small>· la ve el cliente en la ficha (material, ajuste, detalles)</small></label><textarea id="pDesc" rows="5" maxlength="2000" placeholder="Ej. Camiseta en algodón suave, corte regular, logo bordado en el pecho.">${esc(d.descripcion || "")}</textarea></div>
         <div class="campo"><label for="pNota">Nota interna <small>· el cliente no la ve</small></label><input id="pNota" value="${esc(d.nota || "")}" placeholder="Ej. cuello V, logo bordado"></div>
       </div>
-      <p class="pista">${nuevo ? "El código interno (ej. HB001) se crea solo al guardar." : `Código interno: <b>${esc(d.codigo || "")}</b>. Cada talla se identifica como ${esc(d.codigo || "")}-TALLA (ej. ${esc(d.codigo || "")}-M).`}</p>
-      <fieldset class="tallas-ed">
+      <p class="pista">${nuevo ? "El código interno (ej. HB001) se crea solo al guardar." : `Código interno: <b>${esc(d.codigo || "")}</b>. ${esTec(d) ? "" : `Cada talla se identifica como ${esc(d.codigo || "")}-TALLA (ej. ${esc(d.codigo || "")}-M).`}`}</p>
+      <fieldset class="tallas-ed" data-ropa>
         <legend>Tallas</legend>
         <div class="tallas-ed__rapidas" aria-label="Agregar talla">${TALLAS_RAPIDAS.map((t) => `<button type="button" data-rapida="${esc(t)}">${esc(t)}</button>`).join("")}<button type="button" data-rapida="">+ Otra</button></div>
         <div id="tallasFilas"></div>
@@ -602,6 +646,21 @@
       if (!confirm(`¿Borrar "${p.nombre}" para siempre? Desaparece de la tienda y del inventario (los pedidos viejos conservan su nombre). Si solo quieres quitarlo de la tienda, desmarca "Publicado".`)) return;
       try { await api("productos/" + p.id + "?definitivo=1", "DELETE"); cerrar(); aviso("Producto borrado"); recargar(); } catch (e) { aviso(e.message); }
     });
+    // Ropa o tecnología: tecnología no pide categoría, para quién, color ni tallas
+    let tec = esTec(d);
+    const pintarTipo = () => {
+      $$("[data-tipo]", modal).forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tipo === "tec") === tec)));
+      $$("[data-ropa]", modal).forEach((x) => { x.hidden = tec; });
+      $$("[data-tec]", modal).forEach((x) => { x.hidden = !tec; });
+      $("#campoUds", modal).hidden = !tec || $("#pDispo", modal).value !== "disponible";
+    };
+    $$("[data-tipo]", modal).forEach((b) => b.addEventListener("click", () => { tec = b.dataset.tipo === "tec"; pintarTipo(); }));
+    $("#pDispo", modal).addEventListener("change", pintarTipo);
+    pintarTipo();
+    sugerir($("#pNombre", modal), memoria([], "nombre"), { corrige: false });
+    sugerir($("#pMarca", modal), memoria(C.marcas, "marca"), { nuevo: "Marca nueva: se creará al guardar" });
+    sugerir($("#pCat", modal), memoria(CATEGORIAS, "categoria").filter((c) => !esTec({ categoria: c })), { nuevo: "Categoría nueva: se creará al guardar" });
+    sugerir($("#pColor", modal), memoria(COLORES, "color"));
     $("#pNombre", modal).focus();
 
     let fotos = [...d.fotos];
@@ -658,17 +717,19 @@
       e.preventDefault();
       enviando(e.target, "#errFicha", async () => {
         const val = (id) => $(id, modal).value.trim();
-        if (tallas.some((t) => !t.t.trim())) throw new Error("Escribe el nombre de cada talla o quita la fila vacía.");
-        const listas = tallas.map((t) => ({ t: t.t.trim(), e: t.e, stock: t.e === "disponible" ? t.stock : 0 }));
+        if (!tec && tallas.some((t) => !t.t.trim())) throw new Error("Escribe el nombre de cada talla o quita la fila vacía.");
+        const uds = numero(val("#pUds")), dispo = $("#pDispo", modal).value;
+        if (tec && dispo === "disponible" && !(uds > 0)) throw new Error("Escribe cuántas unidades hay en Colombia.");
+        const listas = tec ? [{ t: "Única", e: dispo, stock: dispo === "disponible" ? uds : 0 }] : tallas.map((t) => ({ t: t.t.trim(), e: t.e, stock: t.e === "disponible" ? t.stock : 0 }));
         if (new Set(listas.map((t) => t.t.toLowerCase())).size !== listas.length) throw new Error("Hay tallas repetidas.");
         const datos = {
-          nombre: val("#pNombre"), marca: val("#pMarca"), categoria: val("#pCat"), genero: $("#pGen", modal).value,
-          precio: numero(val("#pPrecio")), costo: numero(val("#pCosto")) || 0, color: val("#pColor"), ref_marca: val("#pRef"), nota: val("#pNota"),
+          nombre: val("#pNombre"), marca: val("#pMarca"), categoria: tec ? TEC : val("#pCat"), genero: tec ? "unisex" : $("#pGen", modal).value,
+          precio: numero(val("#pPrecio")), costo: numero(val("#pCosto")) || 0, color: tec ? "" : val("#pColor"), ref_marca: val("#pRef"), nota: val("#pNota"),
           descripcion: $("#pDesc", modal).value, tallas: listas,
           fotos,
           destacado: $("#pDest", modal).checked, publicado: $("#pPub", modal).checked,
         };
-        if (!datos.nombre || !datos.marca || !datos.categoria) throw new Error("Completa nombre, marca y categoría.");
+        if (!datos.nombre || !datos.marca || !datos.categoria) throw new Error(tec ? "Completa nombre y marca." : "Completa nombre, marca y categoría.");
         if (!datos.precio) throw new Error("Escribe el precio.");
         if (!listas.length) throw new Error("Agrega al menos una talla (si es talla única, toca Única).");
         if (subiendo) throw new Error("Espera a que terminen de subir las fotos.");
