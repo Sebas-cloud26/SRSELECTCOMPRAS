@@ -392,9 +392,9 @@
       try { await hacer(); cerrar(); aviso(exito); await recargar(); } catch (e) { aviso(e.message); }
     });
     const nota = (t) => ((p.notas ? p.notas + "\n" : "") + `[${t} · ${hoy()}]`);
-    accion("#pdCancelar", `¿Cancelar el pedido ${p.ref}? Las unidades de entrega inmediata vuelven al inventario.`,
+    accion("#pdCancelar", `¿Cancelar el pedido ${p.ref}? Las unidades de entrega inmediata vuelven al inventario y sus pagos dejan de contar en Finanzas y Utilidad.`,
       () => api("pedidos/" + p.ref, "PATCH", { estado: "cancelado", notas: nota("CANCELADO") }), "Pedido cancelado");
-    accion("#pdDevolucion", `¿Registrar la devolución del pedido ${p.ref}? Queda como cancelado y las unidades vuelven al inventario. Recuerda registrar el reembolso, si lo hubo, en Finanzas.`,
+    accion("#pdDevolucion", `¿Registrar la devolución del pedido ${p.ref}? Queda como cancelado y las unidades vuelven al inventario. Sus pagos dejan de contar en Finanzas y Utilidad, así que no registres el reembolso como gasto.`,
       () => api("pedidos/" + p.ref, "PATCH", { estado: "cancelado", notas: nota("DEVOLUCIÓN") }), "Devolución registrada");
     accion("#pdBorrar", `¿BORRAR el pedido ${p.ref} para siempre? Se eliminan también sus pagos y su historial. Esto no se puede deshacer.`,
       () => api("pedidos/" + p.ref, "DELETE"), "Pedido borrado");
@@ -867,7 +867,7 @@
     const nombreMes = new Date(a, m - 1, 15).toLocaleDateString("es-CO", { month: "long", year: "numeric" });
     const kpi = (t, v, n, cls = "") => `<div class="kpi ${cls}"><span>${t}</span><b>${v}</b>${n ? `<small>${n}</small>` : ""}</div>`;
     const movs = [
-      ...f.pagos.map((x) => ({ fecha: x.fecha, concepto: `${x.tipo === "abono" ? "Abono" : x.tipo === "saldo" ? "Saldo" : "Pago"} ${x.ref}${x.medio ? " · " + x.medio : ""}`, valor: x.valor })),
+      ...f.pagos.map((x) => ({ fecha: x.fecha, concepto: `${x.tipo === "abono" ? "Abono" : x.tipo === "saldo" ? "Saldo" : "Pago"} ${x.ref}${x.medio ? " · " + x.medio : ""}`, valor: x.valor, anulado: !!x.anulado })),
       ...f.gastos.map((g) => ({ fecha: g.fecha, concepto: g.concepto + (g.ref ? ` (${g.ref})` : ""), valor: -g.valor, id: g.id })),
     ].sort((x, y) => y.fecha.localeCompare(x.fecha));
     return cabeza("Finanzas", `<input type="month" id="mes" value="${f.mes}" aria-label="Mes" style="min-height:36px"> · ${esc(nombreMes)}`, `<button class="btn btn--negro" id="nuevoGasto">+ Registrar gasto</button>`) +
@@ -880,8 +880,8 @@
       </div>
       <section class="caja"><div class="caja__cab"><h2>Movimientos</h2></div>
         ${movs.length ? `<div class="tabla-envoltura"><table class="tabla tabla--movs"><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Valor</th><th></th></tr></thead>
-        <tbody>${movs.map((x) => `<tr><td data-t="Fecha">${fechaCorta(x.fecha)}</td><td data-t="Concepto">${esc(x.concepto)}</td>
-          <td data-t="Valor" class="num ${x.valor < 0 ? "neg" : "pos"}">${x.valor < 0 ? "−" : "+"}${pesos(Math.abs(x.valor))}</td>
+        <tbody>${movs.map((x) => `<tr><td data-t="Fecha">${fechaCorta(x.fecha)}</td><td data-t="Concepto">${esc(x.concepto)}${x.anulado ? "<small>Pedido cancelado · no suma</small>" : ""}</td>
+          <td data-t="Valor" class="num ${x.anulado ? "anulado" : x.valor < 0 ? "neg" : "pos"}">${x.valor < 0 ? "−" : "+"}${pesos(Math.abs(x.valor))}</td>
           <td>${x.id ? `<button class="btn btn--linea" data-borrar-gasto="${x.id}" aria-label="Borrar gasto">Borrar</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`
           : `<p class="vacio">No hay movimientos en este mes.</p>`}
       </section>
@@ -895,7 +895,7 @@
         <div class="rejilla-2">
           <div class="campo"><label for="gValor">Valor (COP)</label><input id="gValor" inputmode="numeric" required></div>
           <div class="campo"><label for="gFecha">Fecha</label><input id="gFecha" type="date" value="${hoy()}"></div>
-          <div class="campo"><label for="gRef">Pedido (opcional)</label><input id="gRef" placeholder="SR-2026-12345"></div>
+          <div class="campo"><label for="gRef">Pedido (opcional)</label><input id="gRef" placeholder="SR-101"></div>
         </div>
         <p class="pista">No registres aquí la compra de la mercancía: ya se cuenta con el <b>costo</b> de cada producto al venderlo.</p>
         <p class="error" id="errGasto" hidden></p>

@@ -949,7 +949,7 @@ async function finanzas(env, url) {
   const desde = `${mes}-01`, hasta = `${mes}-31`;
   const [ventas, pagos, gastos, porCobrar] = await env.DB.batch([
     env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM pedidos WHERE estado NOT IN ('pendiente','cancelado') AND substr(creado,1,7) = ?").bind(mes),
-    env.DB.prepare("SELECT g.*, p.ref FROM pagos g JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? ORDER BY g.fecha DESC, g.id DESC").bind(desde, hasta),
+    env.DB.prepare("SELECT g.*, p.ref, (p.estado = 'cancelado') AS anulado FROM pagos g JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? ORDER BY g.fecha DESC, g.id DESC").bind(desde, hasta),
     env.DB.prepare("SELECT g.*, p.ref FROM gastos g LEFT JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? ORDER BY g.fecha DESC, g.id DESC").bind(desde, hasta),
     env.DB.prepare(`SELECT COALESCE(SUM(p.total - COALESCE((SELECT SUM(valor) FROM pagos WHERE pedido_id = p.id),0)),0) AS saldo
                     FROM pedidos p WHERE p.estado NOT IN ('pendiente','cancelado','entregado')`),
@@ -958,7 +958,7 @@ async function finanzas(env, url) {
   return json({
     mes,
     ventas: ventas.results[0],
-    recibido: suma(pagos.results),
+    recibido: suma(pagos.results.filter((x) => !x.anulado)), // los pagos de pedidos cancelados no cuentan
     gastado: suma(gastos.results),
     porCobrar: porCobrar.results[0].saldo,
     pagos: pagos.results,
