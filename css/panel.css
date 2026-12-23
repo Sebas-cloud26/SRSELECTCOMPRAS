@@ -278,3 +278,4 @@ h2 .codigo { font-size: 14px; vertical-align: middle; margin-left: 6px; }
 .v-linea { border: 1px solid var(--gris-2); border-radius: var(--radio); padding: 12px; margin-bottom: 10px; display: grid; gap: 10px; }
 .v-libre { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .v-libre[hidden] { display: none; }
+.campo[hidden] { display: none; }

@@ -455,6 +455,16 @@ async function editarPedido(request, env, yo, ref) {
       extra.push(...await movimientoStock(env, p, d.estado));
     }
   }
+  // Anticipo con el que se queda el negocio al cancelar. Si el pedido se reactiva, vuelve a 0.
+  const final = d.estado ?? p.estado;
+  if (d.retenido !== undefined) {
+    if (yo.rol !== "dueno") falla(403, "Solo el Jefe puede registrar el anticipo de un pedido cancelado.");
+    if (final !== "cancelado") falla(400, "Solo aplica a pedidos cancelados.");
+    const pagado = (await env.DB.prepare("SELECT COALESCE(SUM(valor),0) AS t FROM pagos WHERE pedido_id = ?").bind(p.id).first()).t;
+    const retenido = entero(d.retenido);
+    if (!(retenido >= 0 && retenido <= pagado)) falla(400, "El valor no puede ser mayor a lo que pagó el cliente.");
+    cambios.push("anticipo_retenido = ?"); valores.push(retenido);
+  } else if (final !== "cancelado" && p.estado === "cancelado") cambios.push("anticipo_retenido = 0");
   if (d.guia !== undefined) { cambios.push("guia = ?"); valores.push(texto(d.guia, 60) || null); }
   if (d.notas !== undefined) { cambios.push("notas = ?"); valores.push(texto(d.notas, 2000)); }
   if (!cambios.length) return verPedido(env, ref);
@@ -947,12 +957,16 @@ async function guardarConfig(request, env, clave) {
 async function finanzas(env, url) {
   const mes = /^\d{4}-\d{2}$/.test(url.searchParams.get("mes") || "") ? url.searchParams.get("mes") : hoy().slice(0, 7);
   const desde = `${mes}-01`, hasta = `${mes}-31`;
-  const [ventas, pagos, gastos, porCobrar] = await env.DB.batch([
+  const [ventas, pagos, gastos, porCobrar, retenidos] = await env.DB.batch([
     env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total FROM pedidos WHERE estado NOT IN ('pendiente','cancelado') AND substr(creado,1,7) = ?").bind(mes),
-    env.DB.prepare("SELECT g.*, p.ref, (p.estado = 'cancelado') AS anulado FROM pagos g JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? ORDER BY g.fecha DESC, g.id DESC").bind(desde, hasta),
+    env.DB.prepare("SELECT g.*, p.ref, (p.estado = 'cancelado') AS anulado, p.anticipo_retenido AS retenido FROM pagos g JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? ORDER BY g.fecha DESC, g.id DESC").bind(desde, hasta),
     env.DB.prepare("SELECT g.*, p.ref FROM gastos g LEFT JOIN pedidos p ON p.id = g.pedido_id WHERE g.fecha BETWEEN ? AND ? ORDER BY g.fecha DESC, g.id DESC").bind(desde, hasta),
     env.DB.prepare(`SELECT COALESCE(SUM(p.total - COALESCE((SELECT SUM(valor) FROM pagos WHERE pedido_id = p.id),0)),0) AS saldo
                     FROM pedidos p WHERE p.estado NOT IN ('pendiente','cancelado','entregado')`),
+    // Anticipos de pedidos cancelados con los que se quedó el negocio, según el mes en que se canceló
+    env.DB.prepare(`SELECT p.anticipo_retenido AS valor,
+                      substr(datetime((SELECT MAX(h.fecha) FROM pedido_historial h WHERE h.pedido_id = p.id AND h.estado = 'cancelado'), '-5 hours'),1,7) AS mes
+                    FROM pedidos p WHERE p.estado = 'cancelado' AND p.anticipo_retenido > 0`),
   ]);
   const suma = (l) => l.reduce((s, x) => s + x.valor, 0);
   return json({
@@ -961,6 +975,7 @@ async function finanzas(env, url) {
     recibido: suma(pagos.results.filter((x) => !x.anulado)), // los pagos de pedidos cancelados no cuentan
     gastado: suma(gastos.results),
     porCobrar: porCobrar.results[0].saldo,
+    retenido: { mes: suma(retenidos.results.filter((x) => x.mes === mes)), n: retenidos.results.filter((x) => x.mes === mes).length, total: suma(retenidos.results) },
     pagos: pagos.results,
     gastos: gastos.results,
   });

@@ -314,13 +314,50 @@
       const antes = p.estado;
       s.disabled = true;
       try {
-        await api("pedidos/" + p.ref, "PATCH", { estado: s.value });
+        const datos = { estado: s.value };
+        if (s.value === "cancelado" && p.pagado > 0) {
+          datos.retenido = await preguntarAnticipo(p.ref, p.pagado);
+          if (datos.retenido === null) { s.value = antes; s.disabled = false; return; }
+        }
+        await api("pedidos/" + p.ref, "PATCH", datos);
         p.estado = s.value;
         s.className = "sel-est sel-est--" + p.estado;
         aviso(`${p.ref}: ${estadoPor(p.estado).nombre}`);
       } catch (e) { s.value = antes; aviso(e.message); }
       s.disabled = false;
     }));
+  }
+
+  // Al cancelar un pedido con pagos: ¿cuánto se devolvió? Entrega el valor con el que se queda el negocio (null = se arrepintió)
+  function preguntarAnticipo(ref, pagado, actual = 0) {
+    return new Promise((listo) => {
+      const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
+        <div class="modal__cab"><h2>¿Qué pasó con el dinero?</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
+        <p>El cliente del pedido <b>${esc(ref)}</b> había pagado <b>${pesos(pagado)}</b>.</p>
+        <div class="campo"><label for="reQue">Dinero del cliente</label><select id="reQue">
+          <option value="0">Se lo devolví todo</option><option value="todo">Me quedé con todo</option><option value="parte">Me quedé con una parte</option></select></div>
+        <div class="campo" id="reCampo" hidden><label for="reValor">¿Con cuánto me quedé? (COP)</label><input id="reValor" inputmode="numeric"></div>
+        <p class="pista">Lo que te quedes se ve en Finanzas, en la casilla <b>Abonos de cancelados</b>.</p>
+        <p class="error" id="errRe" hidden></p>
+        <div class="modal__pie"><button class="btn btn--negro" type="submit">Confirmar</button></div>
+      </form>`);
+      const que = $("#reQue", modal), campo = $("#reCampo", modal), err = $("#errRe", modal);
+      const ver = () => { campo.hidden = que.value !== "parte"; };
+      que.value = !actual ? "0" : actual >= pagado ? "todo" : "parte";
+      if (que.value === "parte") $("#reValor", modal).value = actual;
+      ver();
+      que.addEventListener("change", ver);
+      // Si cierra la ventana sin confirmar, no se cambia nada
+      const salir = (v) => { cerrar(); listo(v); };
+      $(".modal__x", modal).addEventListener("click", () => listo(null));
+      modal.addEventListener("click", (e) => { if (e.target === modal) listo(null); });
+      $("form", modal).addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = que.value === "0" ? 0 : que.value === "todo" ? pagado : numero($("#reValor", modal).value);
+        if (que.value === "parte" && !(v > 0 && v <= pagado)) { err.textContent = `Escribe un valor entre $1 y ${pesos(pagado)}.`; err.hidden = false; return; }
+        salir(v);
+      });
+    });
   }
 
   function enlazarVerPedido() {
@@ -348,7 +385,8 @@
         <tr><td colspan="3">Envío</td><td class="num">${p.envio ? pesos(p.envio) : "Gratis"}</td></tr>
         <tr><td colspan="3"><b>Total</b> · abono ${p.abono_porcentaje}% ${pesos(p.abono)}</td><td class="num"><b>${pesos(p.total)}</b></td></tr>
         <tr><td colspan="3">Pagado</td><td class="num">${pesos(pagado)}</td></tr>
-        <tr><td colspan="3"><b>Saldo</b></td><td class="num"><b>${pesos(Math.max(0, p.total - pagado))}</b></td></tr></tbody></table></div>
+        ${p.estado === "cancelado" ? `<tr><td colspan="3"><b>Me quedé con (cancelado)</b></td><td class="num"><b>${pesos(p.anticipo_retenido || 0)}</b></td></tr>`
+          : `<tr><td colspan="3"><b>Saldo</b></td><td class="num"><b>${pesos(Math.max(0, p.total - pagado))}</b></td></tr>`}</tbody></table></div>
 
       <h3>Pagos recibidos</h3>
       ${p.pagos.length ? `<ul class="tareas">${p.pagos.map((x) => `<li>${fechaCorta(x.fecha)} · ${esc(x.tipo)} · <b>${pesos(x.valor)}</b> ${x.medio ? "· " + esc(x.medio) : ""}</li>`).join("")}</ul>` : `<p class="vacio">Aún no hay pagos registrados.</p>`}
@@ -372,7 +410,7 @@
       ${esJefe() ? `<div class="jefe-acc"><h3>Solo para el Jefe</h3>
         <p class="pista">Si el cliente se arrepintió o devolvió el producto, usa <b>Cancelar</b> o <b>Devolución</b> (el pedido queda guardado y las unidades vuelven al inventario). <b>Borrar</b> lo elimina para siempre.</p>
         <div class="jefe-acc__bt">
-          ${p.estado !== "cancelado" ? `<button type="button" class="btn btn--linea" id="pdCancelar">Cancelar pedido</button><button type="button" class="btn btn--linea" id="pdDevolucion">Registrar devolución</button>` : ""}
+          ${p.estado !== "cancelado" ? `<button type="button" class="btn btn--linea" id="pdCancelar">Cancelar pedido</button><button type="button" class="btn btn--linea" id="pdDevolucion">Registrar devolución</button>` : pagado ? `<button type="button" class="btn btn--linea" id="pdAnticipo">Cambiar anticipo</button>` : ""}
           <button type="button" class="btn btn--peligro" id="pdBorrar">Borrar pedido</button>
         </div></div>` : ""}
 
@@ -389,13 +427,22 @@
     });
     const accion = (id, texto, hacer, exito) => $(id, modal)?.addEventListener("click", async () => {
       if (!confirm(texto)) return;
-      try { await hacer(); cerrar(); aviso(exito); await recargar(); } catch (e) { aviso(e.message); }
+      try { if (await hacer() === false) return; cerrar(); aviso(exito); await recargar(); } catch (e) { aviso(e.message); }
     });
     const nota = (t) => ((p.notas ? p.notas + "\n" : "") + `[${t} · ${hoy()}]`);
+    const cancelar = async (t) => {
+      const retenido = pagado ? await preguntarAnticipo(p.ref, pagado) : 0;
+      return retenido === null ? false : api("pedidos/" + p.ref, "PATCH", { estado: "cancelado", notas: nota(t), retenido });
+    };
+    $("#pdAnticipo", modal)?.addEventListener("click", async () => {
+      const retenido = await preguntarAnticipo(p.ref, pagado, p.anticipo_retenido);
+      if (retenido === null) return;
+      try { await api("pedidos/" + p.ref, "PATCH", { retenido }); cerrar(); aviso("Anticipo actualizado"); await recargar(); } catch (e) { aviso(e.message); }
+    });
     accion("#pdCancelar", `¿Cancelar el pedido ${p.ref}? Las unidades de entrega inmediata vuelven al inventario y sus pagos dejan de contar en Finanzas y Utilidad.`,
-      () => api("pedidos/" + p.ref, "PATCH", { estado: "cancelado", notas: nota("CANCELADO") }), "Pedido cancelado");
+      () => cancelar("CANCELADO"), "Pedido cancelado");
     accion("#pdDevolucion", `¿Registrar la devolución del pedido ${p.ref}? Queda como cancelado y las unidades vuelven al inventario. Sus pagos dejan de contar en Finanzas y Utilidad, así que no registres el reembolso como gasto.`,
-      () => api("pedidos/" + p.ref, "PATCH", { estado: "cancelado", notas: nota("DEVOLUCIÓN") }), "Devolución registrada");
+      () => cancelar("DEVOLUCIÓN"), "Devolución registrada");
     accion("#pdBorrar", `¿BORRAR el pedido ${p.ref} para siempre? Se eliminan también sus pagos y su historial. Esto no se puede deshacer.`,
       () => api("pedidos/" + p.ref, "DELETE"), "Pedido borrado");
     $("#formDatos", modal)?.addEventListener("submit", (e) => {
@@ -867,7 +914,7 @@
     const nombreMes = new Date(a, m - 1, 15).toLocaleDateString("es-CO", { month: "long", year: "numeric" });
     const kpi = (t, v, n, cls = "") => `<div class="kpi ${cls}"><span>${t}</span><b>${v}</b>${n ? `<small>${n}</small>` : ""}</div>`;
     const movs = [
-      ...f.pagos.map((x) => ({ fecha: x.fecha, concepto: `${x.tipo === "abono" ? "Abono" : x.tipo === "saldo" ? "Saldo" : "Pago"} ${x.ref}${x.medio ? " · " + x.medio : ""}`, valor: x.valor, anulado: !!x.anulado })),
+      ...f.pagos.map((x) => ({ fecha: x.fecha, concepto: `${x.tipo === "abono" ? "Abono" : x.tipo === "saldo" ? "Saldo" : "Pago"} ${x.ref}${x.medio ? " · " + x.medio : ""}`, valor: x.valor, anulado: !!x.anulado, retenido: x.retenido })),
       ...f.gastos.map((g) => ({ fecha: g.fecha, concepto: g.concepto + (g.ref ? ` (${g.ref})` : ""), valor: -g.valor, id: g.id })),
     ].sort((x, y) => y.fecha.localeCompare(x.fecha));
     return cabeza("Finanzas", `<input type="month" id="mes" value="${f.mes}" aria-label="Mes" style="min-height:36px"> · ${esc(nombreMes)}`, `<button class="btn btn--negro" id="nuevoGasto">+ Registrar gasto</button>`) +
@@ -877,10 +924,11 @@
         ${kpi("Gastos", pesos(f.gastado), "Registrados en el mes")}
         ${kpi("Recibido menos gastos", pesos(f.recibido - f.gastado), "Caja del mes", "kpi--oro")}
         ${kpi("Saldos por cobrar", pesos(f.porCobrar), "Todos los pedidos activos")}
+        ${kpi("Abonos de cancelados", pesos(f.retenido.mes), `${f.retenido.n} ${f.retenido.n === 1 ? "pedido" : "pedidos"} este mes · total histórico ${pesos(f.retenido.total)}`)}
       </div>
       <section class="caja"><div class="caja__cab"><h2>Movimientos</h2></div>
         ${movs.length ? `<div class="tabla-envoltura"><table class="tabla tabla--movs"><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Valor</th><th></th></tr></thead>
-        <tbody>${movs.map((x) => `<tr><td data-t="Fecha">${fechaCorta(x.fecha)}</td><td data-t="Concepto">${esc(x.concepto)}${x.anulado ? "<small>Pedido cancelado · no suma</small>" : ""}</td>
+        <tbody>${movs.map((x) => `<tr><td data-t="Fecha">${fechaCorta(x.fecha)}</td><td data-t="Concepto">${esc(x.concepto)}${x.anulado ? `<small>Pedido cancelado · ${x.retenido ? "me quedé con " + pesos(x.retenido) + " (casilla aparte)" : "no suma"}</small>` : ""}</td>
           <td data-t="Valor" class="num ${x.anulado ? "anulado" : x.valor < 0 ? "neg" : "pos"}">${x.valor < 0 ? "−" : "+"}${pesos(Math.abs(x.valor))}</td>
           <td>${x.id ? `<button class="btn btn--linea" data-borrar-gasto="${x.id}" aria-label="Borrar gasto">Borrar</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`
           : `<p class="vacio">No hay movimientos en este mes.</p>`}
