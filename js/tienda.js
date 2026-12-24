@@ -43,7 +43,7 @@
   // Búsqueda: todas las palabras deben aparecer, en cualquier orden y en singular o plural ("polo negro hombre")
   const coincide = (p, q) => {
     const en = norm(`${p.nombre} ${p.color || ""} ${p.marca} ${p.categoria} ${esTec(p) ? "" : p.genero === "unisex" ? "unisex hombre mujer" : p.genero} ${CALZADO.test(norm(p.categoria)) ? "calzado zapatos" : ""}`);
-    return norm(q).split(" ").filter((w) => !["de", "para", "la", "el", "en", "y"].includes(w)).every((w) => en.includes(w.length > 4 ? w.replace(/(es|s)$/, "") : w));
+    return norm(q).split(" ").filter((w) => !["de", "para", "la", "el", "en", "y"].includes(w)).every((w) => en.includes(w.length > 4 ? w.replace(/(as|os|es|a|o|s)$/, "") : w));
   };
   // Nombre con su color: "Camiseta Hugo · Verde militar" (si el nombre ya trae el color, no se repite)
   const colorDe = (p) => (p.color && !norm(p.nombre).includes(norm(p.color)) ? p.color : "");

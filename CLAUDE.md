@@ -54,3 +54,4 @@ Galería con miniaturas + zoom (lightbox), "Últimas unidades" (solo si quedan �
 - Filtros de la tienda según por dónde entra el cliente (`seccion` en `js/tienda.js`): Mujer/Hombre/Tecnología → solo marca; marca → Mujer/Hombre + categoría; categoría → Mujer/Hombre + marca. "Entrega" sale solo si hay más de un estado. Pedido del Jefe: filtros delicados, sin "Tecnología" junto a Mujer/Hombre.
 - Tecnología: en el panel se elige "Tecnología" y no pide categoría, para quién, color ni tallas (se guarda categoría "Tecnología", unisex, talla "Única", que la tienda no muestra).
 - El color se muestra en la tienda, el carrito y WhatsApp (`nombreColor()` en `js/tienda.js` y `src/index.js`); los pedidos guardan el nombre como "Camiseta Hugo · Verde".
+- Venta externa: el producto se elige en un buscador visual con foto, género, color y tallas (`elegirProducto()` en `js/panel.js`); el Jefe no usa los códigos de memoria.

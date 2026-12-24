@@ -211,7 +211,7 @@
     $$(".modal__caja > *", modal).forEach((x) => { x.style.flexShrink = "0"; });
     document.body.appendChild(modal);
     document.body.classList.add("sin-scroll");
-    const cerrar = () => { modal.remove(); document.body.classList.remove("sin-scroll"); };
+    const cerrar = () => { modal.remove(); if (!$(".modal")) document.body.classList.remove("sin-scroll"); };
     $(".modal__x", modal)?.addEventListener("click", cerrar);
     modal.addEventListener("click", (e) => { if (e.target === modal) cerrar(); });
     return { modal, cerrar };
@@ -454,14 +454,52 @@
     });
   }
 
+  /* ---------- Buscador visual de productos (para la venta externa) ---------- */
+  // Raíz de la palabra: "negra", "negro" y "negras" se buscan igual
+  const raiz = (w) => (w.length > 3 ? w.replace(/(as|os|es|a|o|s|e)$/, "") : w);
+  const detalle = (p) => [p.marca, esTec(p) ? "" : { mujer: "Mujer", hombre: "Hombre", unisex: "Unisex" }[p.genero], p.color].filter(Boolean).join(" · ");
+  function elegirProducto(alElegir) {
+    const { modal, cerrar } = abrirModal(`<div class="modal__caja elige">
+      <div class="modal__cab"><h2>¿Qué vendiste?</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
+      <div class="elige__filtros">
+        <input type="search" id="elBuscar" placeholder="Ej. puma negra mujer" aria-label="Buscar producto" autocomplete="off" autocorrect="off">
+        <div class="elige__chips" id="elChips"></div>
+      </div>
+      <div id="elLista"></div>
+      <p><button type="button" class="btn btn--linea" id="elLibre">No está en el inventario</button></p>
+    </div>`);
+    const hay = (p) => p.tallas.filter((t) => t.e !== "disponible" || t.stock > 0);
+    const todos = D.productos.filter((p) => hay(p).length);
+    const f = { genero: "", marca: "" };
+    const marcas = [...new Set(todos.map((p) => p.marca))].sort((a, b) => a.localeCompare(b, "es"));
+    const pintar = () => {
+      const q = sinTilde($("#elBuscar", modal).value).split(" ").filter((w) => w && !["de", "para", "talla"].includes(w));
+      $("#elChips", modal).innerHTML = [["genero", "mujer", "Mujer"], ["genero", "hombre", "Hombre"], ...marcas.map((m) => ["marca", m, m])]
+        .map(([k, v, t]) => `<button type="button" data-k="${k}" data-v="${esc(v)}" aria-pressed="${f[k] === v}">${esc(t)}</button>`).join("");
+      const lista = todos.filter((p) => {
+        const palabras = sinTilde(`${p.codigo || ""} ${p.nombre} ${p.marca} ${p.categoria} ${p.color || ""} ${esTec(p) ? "" : p.genero}`).split(" ");
+        const tallas = hay(p).map((t) => sinTilde(t.t));
+        return (!f.genero || (!esTec(p) && (p.genero === f.genero || p.genero === "unisex"))) && (!f.marca || p.marca === f.marca) &&
+          q.every((w) => palabras.some((x) => x.startsWith(raiz(w))) || tallas.includes(w));
+      });
+      $("#elLista", modal).innerHTML = lista.map((p) => `<article class="elige__p">
+          <div class="elige__foto">${p.fotos[0] ? `<img src="${esc(p.fotos[0])}" alt="" loading="lazy">` : esc(p.marca)}</div>
+          <div class="elige__info"><b>${esc(p.nombre)}</b><span>${esc(detalle(p))}</span><small>${pesos(p.precio)} · ${esc(p.codigo || "")}</small>
+            <div class="elige__tallas">${hay(p).map((t) => `<button type="button" data-id="${p.id}" data-t="${esc(t.t)}"><b>${esc(t.t)}</b><small>${t.e === "disponible" ? `${t.stock} ${t.stock === 1 ? "unidad" : "unidades"}` : esc(ESTADO_TALLA[t.e])}</small></button>`).join("")}</div></div>
+        </article>`).join("") || `<p class="vacio">No encontramos productos con unidades. Prueba con otra palabra.</p>`;
+    };
+    $("#elBuscar", modal).addEventListener("input", pintar);
+    $("#elChips", modal).addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const { k, v } = b.dataset; f[k] = f[k] === v ? "" : v; pintar(); });
+    $("#elLista", modal).addEventListener("click", (e) => {
+      const b = e.target.closest("[data-id]"); if (!b) return;
+      cerrar(); alElegir(D.productos.find((p) => p.id === Number(b.dataset.id)), b.dataset.t);
+    });
+    $("#elLibre", modal).addEventListener("click", () => { cerrar(); alElegir(null); });
+    pintar();
+  }
+
   /* ---------- Venta externa (WhatsApp, Instagram, en persona) ---------- */
   function abrirVentaExterna() {
-    const combos = [];
-    for (const p of D.productos) for (const t of p.tallas) {
-      const uds = t.e === "disponible" ? t.stock : 0;
-      if (t.e === "disponible" && uds <= 0) continue;
-      combos.push({ id: p.id, talla: t.t, precio: p.precio, texto: `${p.codigo ? p.codigo + "-" + t.t + " · " : ""}${p.marca} ${p.nombre} (talla ${t.t}) · ${t.e === "disponible" ? uds + " en Colombia" : ESTADO_TALLA[t.e]}` });
-    }
     const medios = [...C.mediosAbono, "Efectivo"];
     const { modal, cerrar } = abrirModal(`<form class="modal__caja" novalidate>
       <div class="modal__cab"><h2>Registrar venta externa</h2><button type="button" class="modal__x" aria-label="Cerrar">×</button></div>
@@ -483,27 +521,33 @@
     const linea = () => {
       const d = document.createElement("div");
       d.className = "v-linea";
-      d.innerHTML = `<div class="campo"><label>Producto</label><select class="v-prod"><option value="">Elige un producto…</option>${combos.map((c, i) => `<option value="${i}">${esc(c.texto)}</option>`).join("")}<option value="libre">Otro: no está en el inventario…</option></select></div>
+      d.innerHTML = `<div class="v-elegido"></div>
         <div class="v-libre" hidden><div class="campo"><label>Nombre del producto</label><input class="v-nombre"></div><div class="campo"><label>Costo (COP)</label><input class="v-costo" inputmode="numeric"></div></div>
         <div class="rejilla-2"><div class="campo"><label>Cantidad</label><input class="v-cant" inputmode="numeric" value="1"></div>
         <div class="campo"><label>Precio de venta por unidad</label><input class="v-precio" inputmode="numeric"></div></div>
         <button type="button" class="btn btn--linea v-quitar">Quitar</button>`;
-      $(".v-prod", d).addEventListener("change", (e) => {
-        const v = e.target.value;
-        $(".v-libre", d).hidden = v !== "libre";
-        if (v !== "" && v !== "libre") $(".v-precio", d).value = combos[Number(v)].precio;
-        total();
-      });
+      // d.sel: null (sin elegir) | "libre" | { p, t }
+      d.sel = null;
+      const pintar = () => {
+        const x = d.sel;
+        $(".v-elegido", d).innerHTML = !x ? `<button type="button" class="btn btn--negro v-abrir">Elegir producto</button>` :
+          x === "libre" ? `<div class="v-ficha"><div><b>Producto fuera del inventario</b></div><button type="button" class="v-abrir">Cambiar</button></div>` :
+          `<div class="v-ficha">${x.p.fotos[0] ? `<img src="${esc(x.p.fotos[0])}" alt="">` : ""}<div><b>${esc(x.p.nombre)}</b><span>${esc(detalle(x.p))}</span><span>Talla <b>${esc(x.t)}</b> <small>· ${esc(x.p.codigo || "")}</small></span></div><button type="button" class="v-abrir">Cambiar</button></div>`;
+        $(".v-libre", d).hidden = x !== "libre";
+        $(".v-abrir", d).addEventListener("click", abrir);
+      };
+      const abrir = () => elegirProducto((p, t) => { d.sel = p ? { p, t } : "libre"; if (p) $(".v-precio", d).value = p.precio; pintar(); total(); });
+      pintar();
       $(".v-quitar", d).addEventListener("click", () => { if ($$(".v-linea", modal).length > 1) { d.remove(); total(); } });
       d.addEventListener("input", total);
       cont.appendChild(d);
     };
     const leer = () => $$(".v-linea", modal).map((d) => {
-      const v = $(".v-prod", d).value;
+      const v = d.sel;
       const base = { cant: numero($(".v-cant", d).value), precio: numero($(".v-precio", d).value) };
       if (v === "libre") return { ...base, nombre: $(".v-nombre", d).value.trim(), costo: numero($(".v-costo", d).value) };
-      if (v === "") return null;
-      return { ...base, producto_id: combos[Number(v)].id, talla: combos[Number(v)].talla };
+      if (!v) return null;
+      return { ...base, producto_id: v.p.id, talla: v.t };
     });
     const total = () => {
       const l = leer().filter(Boolean);

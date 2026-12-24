@@ -292,3 +292,29 @@ h2 .codigo { font-size: 14px; vertical-align: middle; margin-left: 6px; }
 .sug button + button { border-top: 1px solid var(--gris-1); }
 .sug button:hover { background: var(--gris-1); }
 .sug small { display: block; padding: 10px 12px; color: var(--gris-6); }
+
+/* Buscador visual de productos */
+.elige { align-content: start; }
+.elige__filtros { position: sticky; top: -1px; z-index: 2; background: var(--blanco); padding: 6px 0 10px; }
+.elige__filtros input { width: 100%; min-height: 46px; padding: 0 12px; border: 1px solid var(--gris-2); border-radius: var(--radio); background: var(--blanco); font: inherit; font-size: 16px; }
+.elige__chips { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; scrollbar-width: none; }
+.elige__chips button { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--gris-2); border-radius: 999px; background: none; font: inherit; font-size: 13px; cursor: pointer; }
+.elige__chips button[aria-pressed="true"] { background: var(--negro); border-color: var(--negro); color: var(--blanco); }
+.elige__p { display: grid; grid-template-columns: 92px 1fr; gap: 14px; padding: 12px 0; border-top: 1px solid var(--gris-1); }
+.elige__foto { height: 115px; background: var(--gris-1); border-radius: var(--radio); overflow: hidden; display: grid; place-items: center; font-size: 11px; text-align: center; color: var(--gris-6); }
+.elige__foto img { width: 100%; height: 115px; object-fit: cover; }
+.elige__info > b, .elige__info > span, .elige__info > small { display: block; }
+.elige__info > b { font-weight: 500; }
+.elige__info > span { font-size: 14px; }
+.elige__info > small { color: var(--gris-6); }
+.elige__tallas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.elige__tallas button { min-width: 62px; min-height: 44px; padding: 4px 8px; border: 1px solid var(--negro); border-radius: var(--radio); background: var(--blanco); font: inherit; line-height: 1.2; cursor: pointer; }
+.elige__tallas button:active { background: var(--negro); color: var(--blanco); }
+.elige__tallas b, .elige__tallas small { display: block; }
+.elige__tallas small { font-size: 11px; color: var(--gris-6); }
+.v-elegido .btn { width: 100%; }
+.v-ficha { display: flex; align-items: center; gap: 12px; }
+.v-ficha img { width: 64px; height: 80px; object-fit: cover; border-radius: var(--radio); background: var(--gris-1); }
+.v-ficha > div { flex: 1; min-width: 0; }
+.v-ficha > div > b, .v-ficha > div > span { display: block; font-size: 14px; }
+.v-ficha .v-abrir { border: 0; background: none; font: inherit; font-size: 13px; text-decoration: underline; min-height: 44px; cursor: pointer; }
