@@ -574,11 +574,23 @@
     ? `<img src="${esc(p.fotos[0])}" alt="">`
     : `<span class="mini-ph">${esc(p.marca.slice(0, 2))}</span>`;
 
+  // Valor de lo que hay en Colombia (solo quien ve finanzas). Cuenta todo el inventario, no lo filtrado.
+  function valorInventario() {
+    if (!puede("finanzas")) return "";
+    let uds = 0, costo = 0, venta = 0, sinCosto = 0;
+    for (const p of D.productos) {
+      const n = p.tallas.reduce((a, t) => a + (t.e === "disponible" ? t.stock : 0), 0);
+      uds += n; costo += n * (p.costo || 0); venta += n * p.precio;
+      if (n && !p.costo) sinCosto++;
+    }
+    return `<p class="valor-inv"><span>Valor del inventario <b>${pesos(costo)}</b></span><span>${uds} ${uds === 1 ? "unidad" : "unidades"}</span><span>Si vendes todo: ${pesos(venta)}</span>${sinCosto ? `<span class="neg">${sinCosto} sin costo</span>` : ""}</p>`;
+  }
+
   function vInventario() {
     const q = buscarInv.toLowerCase();
     const lista = D.productos.filter((p) => !q || `${p.codigo || ""} ${p.nombre} ${p.marca} ${p.categoria} ${p.color || ""} ${p.ref_marca || ""}`.toLowerCase().includes(q));
     const editar = puede("productos:editar");
-    return cabeza("Inventario", "Lo que guardes aquí se ve de inmediato en la tienda", editar ? `<button class="btn btn--negro" id="nuevoProd">+ Agregar producto</button>` : "") +
+    return cabeza("Inventario", "Lo que guardes aquí se ve de inmediato en la tienda", editar ? `<button class="btn btn--negro" id="nuevoProd">+ Agregar producto</button>` : "") + valorInventario() +
       `<div class="buscar-p"><input type="search" id="buscarInv" placeholder="Buscar por código, nombre, marca o color" value="${esc(buscarInv)}" aria-label="Buscar producto"></div>
       <div class="inv">${lista.map((p) => {
         const uds = p.tallas.reduce((a, t) => a + (t.e === "disponible" ? t.stock : 0), 0);
