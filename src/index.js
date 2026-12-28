@@ -20,7 +20,9 @@ const GENEROS = ["mujer", "hombre", "unisex"];
 
 // Qué puede hacer cada rol en el servidor (el panel solo muestra; aquí se hace cumplir)
 const PERMISOS = {
-  dueno: ["pedidos", "pedidos:editar", "productos", "productos:editar", "finanzas", "equipo", "portada"],
+  dueno: ["pedidos", "pedidos:editar", "productos", "productos:editar", "finanzas", "equipo:ver", "equipo", "portada:ver", "portada"],
+  // Ve todo; no cancela, borra ni cambia portada, cupones o equipo
+  socio: ["pedidos", "pedidos:editar", "productos", "productos:editar", "finanzas", "equipo:ver", "portada:ver"],
   vendedor: ["pedidos", "pedidos:editar", "productos", "productos:editar"],
   bodega: ["productos", "productos:editar"],
 };
@@ -151,16 +153,16 @@ async function api(request, env, url, ctx) {
     if (m === "DELETE") return ocultarProducto(env, Number(x[1]));
   }
 
-  if (ruta === "/api/panel/cupones" && m === "GET") { puede("portada"); return listarCupones(env); }
+  if (ruta === "/api/panel/cupones" && m === "GET") { puede("portada:ver"); return listarCupones(env); }
   if (ruta === "/api/panel/cupones" && m === "PUT") { puede("portada"); return guardarCupones(request, env); }
   if ((x = ruta.match(/^\/api\/panel\/config\/(\w+)$/)) && m === "PUT") { puede("portada"); return guardarConfig(request, env, x[1]); }
   if (ruta === "/api/panel/videos" && m === "POST") { puede("portada"); return subirFoto(request, env, true); }
 
   if (ruta === "/api/panel/finanzas" && m === "GET") { puede("finanzas"); return finanzas(env, url); }
   if (ruta === "/api/panel/gastos" && m === "POST") { puede("finanzas"); return crearGasto(request, env, yo); }
-  if ((x = ruta.match(/^\/api\/panel\/gastos\/(\d+)$/)) && m === "DELETE") { puede("finanzas"); return borrarGasto(env, Number(x[1])); }
+  if ((x = ruta.match(/^\/api\/panel\/gastos\/(\d+)$/)) && m === "DELETE") { puede("finanzas"); soloDueno(yo); return borrarGasto(env, Number(x[1])); }
 
-  if (ruta === "/api/panel/equipo" && m === "GET") { puede("equipo"); return listarEquipo(env); }
+  if (ruta === "/api/panel/equipo" && m === "GET") { puede("equipo:ver"); return listarEquipo(env); }
   if (ruta === "/api/panel/equipo" && m === "POST") { puede("equipo"); return crearPersona(request, env); }
   if ((x = ruta.match(/^\/api\/panel\/equipo\/(\d+)$/)) && m === "PATCH") { puede("equipo"); return editarPersona(request, env, yo, Number(x[1])); }
 
@@ -354,15 +356,18 @@ function cookieSesion(url, token, maxAge) {
   const segura = url.protocol === "https:" ? "; Secure" : "";
   return `${COOKIE}=${token}; Path=/api/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${segura}`;
 }
+// "socio" se guarda como vendedor + socio = 1 (ver migración 0008)
+const conRol = (u) => (u && u.socio && u.rol === "vendedor" ? { ...u, rol: "socio" } : u);
+const rolBase = (rol) => (rol === "socio" ? ["vendedor", 1] : [rol, 0]);
 const publicoUsuario = (u) => ({ id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, debeCambiar: !!u.debe_cambiar });
 
 async function sesionActual(request, env) {
   const token = leerCookie(request);
   if (!token) return null;
-  return env.DB.prepare(
+  return conRol(await env.DB.prepare(
     `SELECT u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
      WHERE s.token_hash = ? AND s.expira > ? AND u.activo = 1`
-  ).bind(await sha256(token), ahora()).first();
+  ).bind(await sha256(token), ahora()).first());
 }
 
 async function entrar(request, env, url) {
@@ -371,7 +376,7 @@ async function entrar(request, env, url) {
   const usuario = texto(d.usuario, 60).toLowerCase();
   const clave = String(d.clave ?? "").slice(0, 200);
   if (!usuario || !clave) falla(400, "Escribe tu usuario y tu contraseña.");
-  const u = await env.DB.prepare("SELECT * FROM usuarios WHERE usuario = ?").bind(usuario).first();
+  const u = conRol(await env.DB.prepare("SELECT * FROM usuarios WHERE usuario = ?").bind(usuario).first());
   const incorrecto = "Usuario o contraseña incorrectos.";
   if (!u) { await hashClave(clave, b64(aleatorio(16))); falla(401, incorrecto); } // mismo tiempo de respuesta
   if (u.bloqueado_hasta && u.bloqueado_hasta > ahora()) falla(429, "Demasiados intentos. Espera 15 minutos e intenta de nuevo.");
@@ -1025,8 +1030,8 @@ async function borrarGasto(env, id) {
 
 /* ---------- Equipo (panel, solo dueño) ---------- */
 async function listarEquipo(env) {
-  const { results } = await env.DB.prepare("SELECT id, usuario, nombre, rol, activo, debe_cambiar, creado FROM usuarios ORDER BY id").all();
-  return json({ equipo: results.map((u) => ({ ...u, activo: !!u.activo, debe_cambiar: !!u.debe_cambiar })) });
+  const { results } = await env.DB.prepare("SELECT id, usuario, nombre, rol, socio, activo, debe_cambiar, creado FROM usuarios ORDER BY id").all();
+  return json({ equipo: results.map(conRol).map(({ socio, ...u }) => ({ ...u, activo: !!u.activo, debe_cambiar: !!u.debe_cambiar })) });
 }
 
 // La persona nueva entra con una contraseña temporal y el sistema le pide cambiarla
@@ -1040,8 +1045,8 @@ async function crearPersona(request, env) {
   validarClave(d.clave);
   const { sal, hash } = await nuevaClave(d.clave);
   try {
-    await env.DB.prepare("INSERT INTO usuarios (usuario, nombre, rol, clave_hash, clave_sal, debe_cambiar) VALUES (?,?,?,?,?,1)")
-      .bind(usuario, nombre, d.rol, hash, sal).run();
+    await env.DB.prepare("INSERT INTO usuarios (usuario, nombre, rol, socio, clave_hash, clave_sal, debe_cambiar) VALUES (?,?,?,?,?,?,1)")
+      .bind(usuario, nombre, ...rolBase(d.rol), hash, sal).run();
   } catch (e) {
     if (String(e.message).includes("UNIQUE")) falla(409, "Ese usuario ya existe.");
     throw e;
@@ -1057,7 +1062,7 @@ async function editarPersona(request, env, yo, id) {
   const ops = [];
   if (d.rol !== undefined) {
     if (!Object.hasOwn(PERMISOS, d.rol)) falla(400, "Rol no válido.");
-    ops.push(env.DB.prepare("UPDATE usuarios SET rol = ? WHERE id = ?").bind(d.rol, id));
+    ops.push(env.DB.prepare("UPDATE usuarios SET rol = ?, socio = ? WHERE id = ?").bind(...rolBase(d.rol), id));
   }
   if (d.activo !== undefined) {
     ops.push(env.DB.prepare("UPDATE usuarios SET activo = ? WHERE id = ?").bind(d.activo ? 1 : 0, id));

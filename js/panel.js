@@ -40,18 +40,18 @@
   }
 
   /* ---------- Roles y secciones ---------- */
-  const ROLES = { dueno: "Dueño", vendedor: "Ventas", bodega: "Bodega" };
+  const ROLES = { dueno: "Dueño", socio: "Socio", vendedor: "Ventas", bodega: "Bodega" };
   const SECCIONES = {
     resumen: { nombre: "Resumen", permiso: "productos", icono: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>' },
     pedidos: { nombre: "Pedidos", permiso: "pedidos", icono: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>' },
     inventario: { nombre: "Inventario", permiso: "productos", icono: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>' },
-    portada: { nombre: "Portada y campañas", permiso: "portada", icono: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>' },
-    cupones: { nombre: "Cupones", permiso: "portada", icono: '<path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M14 6v12" stroke-dasharray="2 2"/>' },
+    portada: { nombre: "Portada y campañas", permiso: "portada:ver", icono: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>' },
+    cupones: { nombre: "Cupones", permiso: "portada:ver", icono: '<path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M14 6v12" stroke-dasharray="2 2"/>' },
     utilidad: { nombre: "Utilidad", permiso: "finanzas", icono: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>' },
     finanzas: { nombre: "Finanzas", permiso: "finanzas", icono: '<path d="M12 3v18"/><path d="M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/>' },
-    equipo: { nombre: "Equipo y roles", permiso: "equipo", icono: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>' },
+    equipo: { nombre: "Equipo y roles", permiso: "equipo:ver", icono: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>' },
   };
-  const QUE_VE = { dueno: "Todo (incluye portada, finanzas y equipo)", vendedor: "Resumen, pedidos e inventario", bodega: "Resumen e inventario" };
+  const QUE_VE = { dueno: "Todo (incluye portada, finanzas y equipo)", socio: "Ve todo. Registra ventas, pagos y gastos; no cancela, no borra ni cambia portada, cupones o equipo", vendedor: "Resumen, pedidos e inventario", bodega: "Resumen e inventario" };
 
   const ESTADOS = [
     { id: "pendiente", nombre: "Esperando abono", tono: "pendiente" },
@@ -1001,6 +1001,9 @@
   }
 
   /* ---------- Cupones ---------- */
+  // Sección de solo lectura: el navegador desactiva todo lo que haya dentro
+  const soloVer = (permiso, html) => (puede(permiso) ? html : `<p class="pista">Solo lectura: los cambios los hace el Jefe.</p><fieldset class="solo-ver" disabled>${html}</fieldset>`);
+
   function vCupones() {
     const fila = (c, i) => `<div class="cup-fila" data-i="${i}">
       <div class="campo"><label>Código</label><input class="cup-cod" value="${esc(c.codigo)}" maxlength="20" placeholder="Ej. ANA10" autocapitalize="characters"></div>
@@ -1047,7 +1050,7 @@
         ${movs.length ? `<div class="tabla-envoltura"><table class="tabla tabla--movs"><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Valor</th><th></th></tr></thead>
         <tbody>${movs.map((x) => `<tr><td data-t="Fecha">${fechaCorta(x.fecha)}</td><td data-t="Concepto">${esc(x.concepto)}${x.anulado ? `<small>Pedido cancelado · ${x.retenido ? "me quedé con " + pesos(x.retenido) + " (casilla aparte)" : "no suma"}</small>` : ""}</td>
           <td data-t="Valor" class="num ${x.anulado ? "anulado" : x.valor < 0 ? "neg" : "pos"}">${x.valor < 0 ? "−" : "+"}${pesos(Math.abs(x.valor))}</td>
-          <td>${x.id ? `<button class="btn btn--linea" data-borrar-gasto="${x.id}" aria-label="Borrar gasto">Borrar</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+          <td>${x.id && esJefe() ? `<button class="btn btn--linea" data-borrar-gasto="${x.id}" aria-label="Borrar gasto">Borrar</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`
           : `<p class="vacio">No hay movimientos en este mes.</p>`}
       </section>
       <p class="pista">Los abonos y saldos se registran desde cada pedido (toca el número del pedido).</p>`;
@@ -1160,7 +1163,7 @@
   /* ---------- Enrutador ---------- */
   const VISTAS = {
     resumen: [vResumen, enlazarVerPedido], pedidos: [vPedidos, () => { enlazarPedidos(); enlazarVerPedido(); }],
-    inventario: [vInventario, enlazarInventario], portada: [vPortada, enlazarPortada], cupones: [vCupones, enlazarCupones], utilidad: [vUtilidad, enlazarUtilidad], finanzas: [vFinanzas, enlazarFinanzas], equipo: [vEquipo, enlazarEquipo],
+    inventario: [vInventario, enlazarInventario], portada: [() => soloVer("portada", vPortada()), enlazarPortada], cupones: [() => soloVer("portada", vCupones()), enlazarCupones], utilidad: [vUtilidad, enlazarUtilidad], finanzas: [vFinanzas, enlazarFinanzas], equipo: [() => soloVer("equipo", vEquipo()), enlazarEquipo],
   };
   let cambiandoClave = false;
   let pidiendo = 0;

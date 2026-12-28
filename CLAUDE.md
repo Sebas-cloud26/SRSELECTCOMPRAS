@@ -56,3 +56,7 @@ Galería con miniaturas + zoom (lightbox), "Últimas unidades" (solo si quedan �
 - El color se muestra en la tienda, el carrito y WhatsApp (`nombreColor()` en `js/tienda.js` y `src/index.js`); los pedidos guardan el nombre como "Camiseta Hugo · Verde".
 - Venta externa: el producto se elige en un buscador visual con foto, género, color y tallas (`elegirProducto()` en `js/panel.js`); el Jefe no usa los códigos de memoria.
 - Inventario: arriba sale el valor total a costo, unidades y valor a precio de venta (`valorInventario()`), solo para quien ve finanzas.
+
+## Roles del panel (28-dic-2026)
+- Dueño, **Socio**, Ventas y Bodega (`PERMISOS` en `src/index.js`). Socio ve todo y registra ventas, pagos y gastos, pero no cancela, no borra y ve portada, cupones y equipo en solo lectura. En la base es `rol = vendedor` + `usuarios.socio = 1` (migración `0008`, por el CHECK).
+- El socio del Jefe usa `select2`; tiene el Sheets compartido como lector.
